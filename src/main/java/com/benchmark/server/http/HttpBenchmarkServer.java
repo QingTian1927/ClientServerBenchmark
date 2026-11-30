@@ -13,6 +13,7 @@ import java.net.InetSocketAddress;
 public final class HttpBenchmarkServer {
 
     public static final String HEALTH_PATH = "/health";
+    public static final String WORK_PATH = "/work";
 
     private final int requestedPort;
     private HttpServer server = null;
@@ -35,6 +36,7 @@ public final class HttpBenchmarkServer {
 
         HttpServer newServer = HttpServer.create(new InetSocketAddress(this.requestedPort), 0);
         newServer.createContext(HEALTH_PATH, new ErrorHandlingHandler(new HealthHandler()));
+        newServer.createContext(WORK_PATH, new ErrorHandlingHandler(new WorkHandler()));
 
         newServer.start();
         this.server = newServer;

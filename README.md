@@ -2,7 +2,7 @@
 
 Benchmark HTTP và gRPC client–server trong giới hạn server 1 vCPU / 3 GB RAM.
 
-Trạng thái: Milestone 1, task M1.1 (`/health`) đang thực hành.
+Trạng thái: Milestone 1 (`/health`, `/work`) hoàn thành ngày 30/11/2026. Tiếp theo: Milestone 2.
 
 ## Yêu cầu
 
@@ -35,3 +35,5 @@ Chưa tạo trước package rỗng.
 ## Tài liệu
 
 - [Bài M1-01: HTTP Server](docs/lessons/M1-01-http-server.md)
+- [Bài M1-02: Exception handling](docs/lessons/M1-02-exception-handling.md)
+- [Bài M1-03: Endpoint `/work`](docs/lessons/M1-03-work-endpoint.md)
