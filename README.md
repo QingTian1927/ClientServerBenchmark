@@ -37,3 +37,4 @@ Chưa tạo trước package rỗng.
 - [Bài M1-01: HTTP Server](docs/lessons/M1-01-http-server.md)
 - [Bài M1-02: Exception handling](docs/lessons/M1-02-exception-handling.md)
 - [Bài M1-03: Endpoint `/work`](docs/lessons/M1-03-work-endpoint.md)
+- [Bài M2-01: Thread và thread pool](docs/lessons/M2-01-thread-pool.md)
