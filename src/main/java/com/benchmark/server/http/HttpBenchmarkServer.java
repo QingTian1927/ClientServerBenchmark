@@ -29,13 +29,12 @@ public final class HttpBenchmarkServer {
 
     /** Bind port, đăng ký route "/health" và bắt đầu nhận request. */
     public void start() throws IOException {
-        // TODO M1.1
         if (this.server != null) {
             throw new IllegalStateException("server already started");
         }
 
         HttpServer newServer = HttpServer.create(new InetSocketAddress(this.requestedPort), 0);
-        newServer.createContext(HEALTH_PATH, new HealthHandler());
+        newServer.createContext(HEALTH_PATH, new ErrorHandlingHandler(new HealthHandler()));
 
         newServer.start();
         this.server = newServer;
@@ -43,7 +42,6 @@ public final class HttpBenchmarkServer {
 
     /** Dừng server và giải phóng port. An toàn khi chưa start hoặc gọi nhiều lần. */
     public void stop() {
-        // TODO M1.1
         if (this.server != null) {
             this.server.stop(0);
             this.server = null;
@@ -55,7 +53,6 @@ public final class HttpBenchmarkServer {
      * @throws IllegalStateException nếu server chưa chạy
      */
     public int getPort() {
-        // TODO M1.1
         if (this.server == null) {
             throw new IllegalStateException("server not started");
         }

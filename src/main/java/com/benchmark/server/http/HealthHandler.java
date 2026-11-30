@@ -17,28 +17,24 @@ final class HealthHandler implements HttpHandler {
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {
-        try {
-            String path = exchange.getRequestURI().getPath();
-            if (!HttpBenchmarkServer.HEALTH_PATH.equals(path)) {
-                exchange.sendResponseHeaders(404, -1);
-                return;
-            }
+        String path = exchange.getRequestURI().getPath();
+        if (!HttpBenchmarkServer.HEALTH_PATH.equals(path)) {
+            exchange.sendResponseHeaders(404, -1);
+            return;
+        }
 
-            String method = exchange.getRequestMethod();
-            if (!"GET".equals(method)) {
-                exchange.getResponseHeaders().set("Allow", "GET");
-                exchange.sendResponseHeaders(405, -1);
-                return;
-            }
+        String method = exchange.getRequestMethod();
+        if (!"GET".equals(method)) {
+            exchange.getResponseHeaders().set("Allow", "GET");
+            exchange.sendResponseHeaders(405, -1);
+            return;
+        }
 
-            exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
-            exchange.sendResponseHeaders(200, BODY.length);
+        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+        exchange.sendResponseHeaders(200, BODY.length);
 
-            try (OutputStream os = exchange.getResponseBody()) {
-                os.write(BODY);
-            }
-        } finally {
-            exchange.close();
+        try (OutputStream os = exchange.getResponseBody()) {
+            os.write(BODY);
         }
     }
 }
