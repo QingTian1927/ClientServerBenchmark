@@ -22,7 +22,6 @@ final class NamedThreadFactory implements ThreadFactory {
 
     @Override
     public Thread newThread(Runnable task) {
-        Thread newThread = new Thread(task, prefix + counter.incrementAndGet());
-        return newThread;
+        return new Thread(task, prefix + counter.incrementAndGet());
     }
 }

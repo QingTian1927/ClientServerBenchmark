@@ -1,10 +1,12 @@
 package com.benchmark.server.http;
 
 import com.benchmark.workload.CpuWorkload;
+import com.benchmark.workload.Workload;
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -18,10 +20,14 @@ public final class HttpBenchmarkServer {
     public static final String HEALTH_PATH = "/health";
     public static final String WORK_PATH = "/work";
 
-    private static final int WORKER_THREADS = 4;
+    /** Số request /work được chạy cùng lúc. Task M2.4: xem docs/lessons/M2-04-overload.md. */
+    public static final int WORK_MAX_CONCURRENT = 4;
+
+    private static final int WORKER_THREADS = 5;
     private static final String WORKER_THREAD_PREFIX = "http-worker-";
 
     private final int requestedPort;
+    private final Workload workload;
     private HttpServer server = null;
     private ExecutorService workers = null;
 
@@ -29,10 +35,20 @@ public final class HttpBenchmarkServer {
      * @param port port cần lắng nghe; 0 nghĩa là để OS chọn port trống
      */
     public HttpBenchmarkServer(int port) {
+        this(port, new CpuWorkload());
+    }
+
+    /**
+     * Task M2.4 (khung do mentor thêm): cho test truyền workload giả.
+     *
+     * @param workload việc nặng chạy cho mỗi request /work hợp lệ
+     */
+    public HttpBenchmarkServer(int port, Workload workload) {
         if (port < 0 || port > 65535) {
             throw new IllegalArgumentException("port must be between 0 and 65535: " + port);
         }
         this.requestedPort = port;
+        this.workload = Objects.requireNonNull(workload, "workload");
     }
 
     /** Bind port, đăng ký route "/health" và bắt đầu nhận request. */
@@ -47,7 +63,12 @@ public final class HttpBenchmarkServer {
 
 
         newServer.createContext(HEALTH_PATH, new ErrorHandlingHandler(new HealthHandler()));
-        newServer.createContext(WORK_PATH, new ErrorHandlingHandler(new WorkHandler(new CpuWorkload())));
+        newServer.createContext(
+                WORK_PATH,
+                new ErrorHandlingHandler(new ConcurrencyLimitHandler(
+                        new WorkHandler(this.workload), WORK_MAX_CONCURRENT)
+                )
+        );
 
         newServer.start();
         this.server = newServer;
