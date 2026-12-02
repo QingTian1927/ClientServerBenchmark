@@ -39,3 +39,4 @@ Chưa tạo trước package rỗng.
 - [Bài M1-03: Endpoint `/work`](docs/lessons/M1-03-work-endpoint.md)
 - [Bài M2-01: Thread và thread pool](docs/lessons/M2-01-thread-pool.md)
 - [Bài M2-02: CPU workload](docs/lessons/M2-02-cpu-workload.md)
+- [Bài M2-03: Gắn workload vào `/work`](docs/lessons/M2-03-wire-workload.md)

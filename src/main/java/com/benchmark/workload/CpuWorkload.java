@@ -11,7 +11,7 @@ import java.lang.management.ThreadMXBean;
  *
  * Task M2.2: xem docs/lessons/M2-02-cpu-workload.md.
  */
-public final class CpuWorkload {
+public final class CpuWorkload implements Workload {
 
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
     private static volatile long accumulator;

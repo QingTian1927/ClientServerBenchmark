@@ -1,5 +1,6 @@
 package com.benchmark.server.http;
 
+import com.benchmark.workload.CpuWorkload;
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
@@ -46,7 +47,7 @@ public final class HttpBenchmarkServer {
 
 
         newServer.createContext(HEALTH_PATH, new ErrorHandlingHandler(new HealthHandler()));
-        newServer.createContext(WORK_PATH, new ErrorHandlingHandler(new WorkHandler()));
+        newServer.createContext(WORK_PATH, new ErrorHandlingHandler(new WorkHandler(new CpuWorkload())));
 
         newServer.start();
         this.server = newServer;

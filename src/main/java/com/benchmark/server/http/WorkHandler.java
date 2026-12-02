@@ -1,5 +1,6 @@
 package com.benchmark.server.http;
 
+import com.benchmark.workload.Workload;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 
@@ -9,9 +10,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 /**
- * Handler cho GET /work?durationMs=N. Bản M1.3 chỉ validate input, chưa chạy CPU workload.
+ * Handler cho GET /work?durationMs=N: validate input rồi chạy {@link Workload} được inject qua constructor.
  *
  * Task M1.3: xem docs/lessons/M1-03-work-endpoint.md.
+ * Task M2.3: xem docs/lessons/M2-03-wire-workload.md.
  */
 final class WorkHandler implements HttpHandler {
 
@@ -19,6 +21,17 @@ final class WorkHandler implements HttpHandler {
     private static final String DURATION_MS_PARAMETER = "durationMs";
     static final int DEFAULT_DURATION_MS = 5;
     static final int MAX_DURATION_MS = 100;
+
+    private final Workload workload;
+
+    /**
+     * Task M2.3 bước 1 (khung do mentor thêm).
+     *
+     * @param workload việc nặng chạy cho mỗi request hợp lệ
+     */
+    WorkHandler(Workload workload) {
+        this.workload = Objects.requireNonNull(workload, "workload");
+    }
 
     /**
      * Bước 1.
@@ -84,6 +97,8 @@ final class WorkHandler implements HttpHandler {
             sendJson(exchange, 400, ERROR_JSON);
             return;
         }
+
+        workload.run(durationMs);
 
         sendJson(exchange, 200, "{\"durationMs\":" + durationMs + "}");
     }
