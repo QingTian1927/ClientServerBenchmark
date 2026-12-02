@@ -20,6 +20,7 @@ final class ConcurrencyLimitHandler implements HttpHandler {
 
     private final HttpHandler delegate;
     private final Semaphore permits;
+    private final ServerStats stats;
 
     /**
      * @param delegate      handler thật
@@ -28,16 +29,28 @@ final class ConcurrencyLimitHandler implements HttpHandler {
      * @throws IllegalArgumentException nếu maxConcurrent < 1
      */
     ConcurrencyLimitHandler(HttpHandler delegate, int maxConcurrent) {
+        this(delegate, maxConcurrent, new ServerStats());
+    }
+
+    /**
+     * Task M2.5 (khung do mentor thêm): ghi số liệu vào {@code stats}.
+     *
+     * @param stats nơi ghi số request đang chạy, đã xong, bị từ chối
+     */
+    ConcurrencyLimitHandler(HttpHandler delegate, int maxConcurrent, ServerStats stats) {
         if (maxConcurrent <= 0) {
             throw new IllegalArgumentException("maxConcurrent <= 0: " + maxConcurrent);
         }
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         this.permits = new Semaphore(maxConcurrent);
+        this.stats = Objects.requireNonNull(stats, "stats");
     }
 
     @Override
     public void handle(HttpExchange exchange) throws IOException {
         if (!permits.tryAcquire()) {
+            stats.requestRejected();
+
             byte[] body = BUSY_JSON.getBytes(StandardCharsets.UTF_8);
 
             exchange.getResponseHeaders().add("Content-Type", "application/json; charset=utf-8");
@@ -51,9 +64,14 @@ final class ConcurrencyLimitHandler implements HttpHandler {
         }
 
         try {
+            stats.requestStarted();
             delegate.handle(exchange);
         } finally {
-            permits.release();
+            try {
+                stats.requestFinished();
+            } finally {
+                permits.release();
+            }
         }
     }
 }

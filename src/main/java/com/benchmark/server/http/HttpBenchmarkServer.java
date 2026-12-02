@@ -28,6 +28,7 @@ public final class HttpBenchmarkServer {
 
     private final int requestedPort;
     private final Workload workload;
+    private final ServerStats stats = new ServerStats();
     private HttpServer server = null;
     private ExecutorService workers = null;
 
@@ -66,7 +67,8 @@ public final class HttpBenchmarkServer {
         newServer.createContext(
                 WORK_PATH,
                 new ErrorHandlingHandler(new ConcurrencyLimitHandler(
-                        new WorkHandler(this.workload), WORK_MAX_CONCURRENT)
+                        new WorkHandler(this.workload), WORK_MAX_CONCURRENT, this.stats
+                        )
                 )
         );
 
@@ -84,6 +86,11 @@ public final class HttpBenchmarkServer {
             this.server = null;
             this.workers = null;
         }
+    }
+
+    /** Task M2.5 (khung do mentor thêm): số liệu của server, dùng chung cho mọi lần start. */
+    ServerStats stats() {
+        return this.stats;
     }
 
     /**
