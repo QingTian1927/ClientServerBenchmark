@@ -2,7 +2,7 @@
 
 Benchmark HTTP và gRPC client–server trong giới hạn server 1 vCPU / 3 GB RAM.
 
-Trạng thái: Milestone 1 (`/health`, `/work`) hoàn thành ngày 30/11/2026. Tiếp theo: Milestone 2.
+Trạng thái: Milestone 1 (`/health`, `/work`) hoàn thành ngày 30/11/2026. Milestone 2 (CPU workload, thread pool, giới hạn tải) hoàn thành ngày 02/12/2026. Tiếp theo: Milestone 3.
 
 ## Yêu cầu
 
