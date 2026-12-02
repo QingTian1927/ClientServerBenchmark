@@ -28,8 +28,8 @@ lib/                                       JUnit standalone jar
 docs/                                      bài học
 ```
 
-Dự kiến thêm khi tới milestone: `com.benchmark.workload` (M2), `com.benchmark.client` (M3),
-`com.benchmark.report` (M4), `com.benchmark.server.grpc` và `src/main/proto` (M6).
+Dự kiến thêm khi tới milestone: `com.benchmark.client` (M3), `com.benchmark.report` (M4),
+`com.benchmark.server.grpc` và `src/main/proto` (M6).
 Chưa tạo trước package rỗng.
 
 ## Tài liệu
@@ -38,3 +38,4 @@ Chưa tạo trước package rỗng.
 - [Bài M1-02: Exception handling](docs/lessons/M1-02-exception-handling.md)
 - [Bài M1-03: Endpoint `/work`](docs/lessons/M1-03-work-endpoint.md)
 - [Bài M2-01: Thread và thread pool](docs/lessons/M2-01-thread-pool.md)
+- [Bài M2-02: CPU workload](docs/lessons/M2-02-cpu-workload.md)

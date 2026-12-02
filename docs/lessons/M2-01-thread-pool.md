@@ -58,7 +58,9 @@ mỗi worker: lặp { lấy task từ hàng đợi → chạy }
 | `shutdownNow()` | Interrupt các worker, trả về task chưa chạy |
 | `awaitTermination(...)` | Chờ pool dừng hẳn, có thời hạn |
 
-Worker của pool mặc định không phải daemon thread: không `shutdown()` thì JVM không tự thoát.
+**Daemon thread:** thread mà JVM **không chờ**. Khi mọi thread thường (non-daemon) đã xong, JVM thoát và dừng
+daemon thread giữa chừng. Thread thường thì JVM chờ tới khi nó kết thúc. Thread của pool mặc định là thread
+thường, đứng chờ task mãi, nên không `shutdown()` thì chúng không tự biến mất và giữ JVM sống.
 
 Hàng đợi không giới hạn nghĩa là khi quá tải, task dồn lại, latency và bộ nhớ tăng. Sẽ xử lý ở bài sau.
 
@@ -90,7 +92,10 @@ Thread B ghi 6     → hai lần tăng nhưng chỉ được 6
 - Không gọi `setExecutor`: một thread vừa nhận connection, vừa đọc request, vừa chạy handler.
 - Một client gửi header dở dang làm thread đó ngồi chờ, mọi request khác bị chặn (đã kiểm tra trên JDK 8).
 - `setExecutor(pool)` phải gọi **trước** `start()`.
-- `HttpServer.stop()` **không** shutdown executor của bạn (đã kiểm tra trên JDK 8).
+- `HttpServer.stop()` **không** shutdown executor của bạn (đã kiểm tra trên JDK 8). `stop()` chỉ đóng "cửa quán"
+  (ngừng nhận connection); pool là "đầu bếp" do bạn thuê nên bạn phải tự gọi `workers.shutdown()`.
+- Quên `shutdown()` thì mỗi lần `start()`/`stop()` để lại tối đa 4 thread sống. Test
+  `stop_terminatesWorkerThreads` sẽ đỏ với thông báo `workers still alive: [...]`.
 
 ## 8. Liên hệ Capstone
 
