@@ -42,3 +42,4 @@ Chưa tạo trước package rỗng.
 - [Bài M2-03: Gắn workload vào `/work`](docs/lessons/M2-03-wire-workload.md)
 - [Bài M2-04: Quá tải và từ chối sớm](docs/lessons/M2-04-overload.md)
 - [Bài M2-05: Đồng bộ hóa](docs/lessons/M2-05-synchronization.md)
+- [Bài M2-06: Trạng thái của thread](docs/lessons/M2-06-thread-states.md)
