@@ -62,7 +62,6 @@ public final class HttpBenchmarkServer {
         ExecutorService newWorkers = Executors.newFixedThreadPool(WORKER_THREADS, new NamedThreadFactory(WORKER_THREAD_PREFIX));
         newServer.setExecutor(newWorkers);
 
-
         newServer.createContext(HEALTH_PATH, new ErrorHandlingHandler(new HealthHandler()));
         newServer.createContext(
                 WORK_PATH,
