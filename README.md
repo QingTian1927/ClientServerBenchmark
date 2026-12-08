@@ -48,3 +48,4 @@ Chưa tạo trước package rỗng.
 - [Bài M2-06: Trạng thái của thread](docs/lessons/M2-06-thread-states.md)
 - [Bài M2-07: Thread pool, đào sâu](docs/lessons/M2-07-thread-pool-deep-dive.md)
 - [Bài M3-01: HTTP client và phân loại kết quả](docs/lessons/M3-01-http-client.md)
+- [Bài M3-02: Gom kết quả và bộ phát tải](docs/lessons/M3-02-load-generator.md)

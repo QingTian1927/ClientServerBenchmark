@@ -8,6 +8,8 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 /**
  * Client gửi GET /work?durationMs=N tới server và đo độ trễ của từng request.
@@ -68,5 +70,44 @@ public final class WorkClient {
         } catch (IOException e) {
             return new RequestResult(Outcome.CONNECTION_ERROR, 0, System.nanoTime() - start);
         }
+    }
+
+    /**
+     * Gửi một request KHÔNG chặn thread gọi: trả về ngay một future, future hoàn tất khi có kết quả.
+     *
+     * Khác {@link #get}: độ trễ tính từ {@code intendedStartNanos} (giờ DỰ ĐỊNH gửi, cùng đồng hồ với
+     * {@link System#nanoTime()}), không phải từ lúc hàm này được gọi. Nếu bộ phát bị trễ nhịp thì thời gian trễ
+     * đó vẫn nằm trong độ trễ, nên số đo không đẹp hơn thực tế (xem mục 2 của bài M3-02).
+     *
+     * Future KHÔNG BAO GIỜ hoàn tất bằng exception: lỗi mạng và timeout cũng thành {@link RequestResult}
+     * theo cùng bảng phân loại như {@link #get}. Lưu ý: exception trong stage của {@code CompletableFuture}
+     * thường bị bọc trong {@code CompletionException}.
+     *
+     * @param intendedStartNanos giờ dự định gửi
+     */
+    public CompletableFuture<RequestResult> getAsync(int durationMs, long intendedStartNanos) {
+        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUri + "/work?durationMs=" + durationMs))
+                .timeout(requestTimeout)
+                .GET()
+                .build();
+        CompletableFuture<HttpResponse<Void>> future = http.sendAsync(request, HttpResponse.BodyHandlers.discarding());
+
+        return future.handle((response, error) -> {
+            long latency = Math.max(0, System.nanoTime() - intendedStartNanos);
+
+            if (response != null) {
+                int statusCode = response.statusCode();
+                Outcome outcome = (statusCode < 200 || statusCode > 299) ? Outcome.HTTP_ERROR : Outcome.SUCCESS;
+                return new RequestResult(outcome, statusCode, latency);
+            }
+
+            if (error instanceof CompletionException) {
+                Throwable cause = (error.getCause() == null ? error : error.getCause());
+                if (cause instanceof HttpTimeoutException) {
+                    return new RequestResult(Outcome.TIMEOUT, 0, latency);
+                }
+            }
+            return new RequestResult(Outcome.CONNECTION_ERROR, 0, latency);
+        });
     }
 }
