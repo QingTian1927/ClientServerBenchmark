@@ -56,6 +56,22 @@ class ResultCollectorTest {
         assertEquals(List.of(10L, 20L, 30L, 500L), sorted);
     }
 
+    /** M3.4: độ trễ của SUCCESS được giữ riêng, ảnh chụp cũ không đổi. */
+    @Test
+    void successLatencies_containOnlySuccess() {
+        ResultCollector collector = new ResultCollector();
+        collector.record(result(Outcome.SUCCESS, 10));
+        collector.record(result(Outcome.HTTP_ERROR, 20));
+        collector.record(result(Outcome.TIMEOUT, 30));
+        collector.record(result(Outcome.CONNECTION_ERROR, 40));
+        ResultCollector.Snapshot snapshot = collector.snapshot();
+        collector.record(result(Outcome.SUCCESS, 50));
+
+        assertEquals(List.of(10L), snapshot.successLatenciesNanos());
+        assertEquals(4, snapshot.latenciesNanos().size());
+        assertEquals(2, collector.snapshot().successLatenciesNanos().size());
+    }
+
     @Test
     void record_null_isRejected() {
         assertThrows(NullPointerException.class, () -> new ResultCollector().record(null));

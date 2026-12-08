@@ -16,6 +16,7 @@ import java.util.Objects;
 public final class ResultCollector {
     private final long[] counts = new long[Outcome.values().length];
     private final List<Long> latencies = new ArrayList<>();
+    private final List<Long> successLatencies = new ArrayList<>();
 
     public ResultCollector() {
     }
@@ -25,11 +26,15 @@ public final class ResultCollector {
         Objects.requireNonNull(result, "result");
         counts[result.outcome().ordinal()]++;
         latencies.add(result.latencyNanos());
+
+        if (result.outcome().equals(Outcome.SUCCESS)) {
+            successLatencies.add(result.latencyNanos());
+        }
     }
 
     /** Ảnh chụp bất biến tại một thời điểm: dùng được tiếp dù collector vẫn đang nhận kết quả. */
     public synchronized Snapshot snapshot() {
-        return new Snapshot(counts, latencies);
+        return new Snapshot(counts, latencies, successLatencies);
     }
 
     /** Ảnh chụp bất biến. Mọi con số trong một ảnh chụp phải khớp nhau (tổng các loại bằng total). */
@@ -38,12 +43,14 @@ public final class ResultCollector {
         private final long total;
         private final long[] countsByOutcome;
         private final List<Long> latenciesNanos;
+        private final List<Long> successLatenciesNanos;
 
         /**
          * @param countsByOutcome số lượng theo thứ tự {@link Outcome#ordinal()}, độ dài bằng số giá trị của Outcome
          * @param latenciesNanos  độ trễ của từng kết quả đã ghi (mọi loại outcome), thứ tự tùy ý
+         * @param successLatenciesNanos độ trễ của riêng các kết quả SUCCESS, thứ tự tùy ý
          */
-        public Snapshot(long[] countsByOutcome, List<Long> latenciesNanos) {
+        public Snapshot(long[] countsByOutcome, List<Long> latenciesNanos, List<Long> successLatenciesNanos) {
             if (countsByOutcome.length != Outcome.values().length) {
                 throw new IllegalArgumentException("countsByOutcome.length = " + countsByOutcome.length);
             }
@@ -54,6 +61,7 @@ public final class ResultCollector {
             this.total = sum;
             this.countsByOutcome = countsByOutcome.clone();
             this.latenciesNanos = List.copyOf(latenciesNanos);
+            this.successLatenciesNanos = List.copyOf(successLatenciesNanos);
         }
 
         public long total() {
@@ -67,6 +75,11 @@ public final class ResultCollector {
         /** @return bản sao bất biến độ trễ (nano giây) của mọi kết quả đã ghi, thứ tự tùy ý */
         public List<Long> latenciesNanos() {
             return latenciesNanos;
+        }
+
+        /** @return bản sao bất biến độ trễ của riêng các kết quả SUCCESS */
+        public List<Long> successLatenciesNanos() {
+            return successLatenciesNanos;
         }
     }
 }

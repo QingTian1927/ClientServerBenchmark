@@ -2,7 +2,7 @@
 
 Benchmark HTTP và gRPC client–server trong giới hạn server 1 vCPU / 3 GB RAM.
 
-Trạng thái: Milestone 1 (`/health`, `/work`) hoàn thành ngày 30/11/2026. Milestone 2 (CPU workload, thread pool, giới hạn tải) hoàn thành ngày 02/12/2026. Đang làm: Milestone 3 (HTTP client).
+Trạng thái: Milestone 1 (`/health`, `/work`) hoàn thành ngày 30/11/2026. Milestone 2 (CPU workload, thread pool, giới hạn tải) hoàn thành ngày 02/12/2026. Milestone 3 (HTTP client, bộ phát tải, tổng hợp số liệu) hoàn thành ngày 08/12/2026.
 
 ## Yêu cầu
 
@@ -18,6 +18,12 @@ JDK 11 trở lên (phần client dùng `java.net.http.HttpClient`). Đã kiểm 
 ./scripts/run-server.sh 8080
 ```
 
+Chạy tải vào server đang bật (sau khi build): `[rps] [giây] [maxInFlight] [url]`
+
+```bash
+java -cp out/build/classes com.benchmark.report.BenchmarkMain 100 10
+```
+
 ## Cấu trúc
 
 ```
@@ -25,13 +31,14 @@ src/main/java/com/benchmark/server/http/   HTTP server
 src/main/java/com/benchmark/workload/      Workload (CPU)
 src/main/java/com/benchmark/concurrent/    Cấu hình thread pool (bài đào sâu)
 src/main/java/com/benchmark/client/        HTTP client (M3)
+src/main/java/com/benchmark/report/        Tổng hợp số liệu và chạy benchmark
 src/test/java/com/benchmark/               JUnit 5 tests
 scripts/                                   build, test, run
 lib/                                       JUnit standalone jar
 docs/                                      bài học
 ```
 
-Dự kiến thêm khi tới milestone: `com.benchmark.report` (M4),
+Dự kiến thêm khi tới milestone:
 `com.benchmark.server.grpc` và `src/main/proto` (M6).
 Chưa tạo trước package rỗng.
 
@@ -49,3 +56,4 @@ Chưa tạo trước package rỗng.
 - [Bài M2-07: Thread pool, đào sâu](docs/lessons/M2-07-thread-pool-deep-dive.md)
 - [Bài M3-01: HTTP client và phân loại kết quả](docs/lessons/M3-01-http-client.md)
 - [Bài M3-02: Gom kết quả và bộ phát tải](docs/lessons/M3-02-load-generator.md)
+- [Bài M3-03: Tổng hợp kết quả và percentile](docs/lessons/M3-03-summary.md)
