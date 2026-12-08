@@ -20,6 +20,12 @@ Build bằng Maven qua `./mvnw`, không cần cài Maven. Lần build đầu c�
 ./scripts/run-server.sh 8080
 ```
 
+gRPC server (cổng mặc định 50051):
+
+```bash
+./scripts/run-grpc-server.sh
+```
+
 Số request `/work` chạy cùng lúc mặc định là 2, đổi bằng `-Dwork.maxConcurrent=N` (với container: `JAVA_OPTS`).
 
 Chạy server trong container giới hạn 1 CPU, 3 GB (cần Docker và image `eclipse-temurin:17-jre`):
@@ -77,3 +83,4 @@ Chưa tạo trước package rỗng.
 - [Bài X-01: Prometheus và Grafana](docs/lessons/X-01-prometheus.md)
 - [Bài M6-01: gRPC và file `.proto`](docs/lessons/M6-01-grpc.md)
 - [Bài M6-02: Service gRPC](docs/lessons/M6-02-grpc-service.md)
+- [Bài M6-03: Giới hạn tải và chạy gRPC server](docs/lessons/M6-03-grpc-limit.md)
