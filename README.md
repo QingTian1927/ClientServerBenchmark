@@ -70,3 +70,4 @@ Chưa tạo trước package rỗng.
 - [Bài M4-01: Ghi báo cáo CSV](docs/lessons/M4-01-csv-report.md)
 - [Bài M4-02: Chạy nhiều mức tải, có làm nóng](docs/lessons/M4-02-sweep.md)
 - [Bài M4-03: CPU, bộ nhớ, GC của server](docs/lessons/M4-03-server-usage.md)
+- [Bài X-01: Prometheus và Grafana](docs/lessons/X-01-prometheus.md)

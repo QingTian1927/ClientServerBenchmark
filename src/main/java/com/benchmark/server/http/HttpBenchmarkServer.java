@@ -9,6 +9,7 @@ import java.net.InetSocketAddress;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
 
 /**
  * HTTP server của Capstone, dùng com.sun.net.httpserver.HttpServer của JDK.
@@ -20,6 +21,7 @@ public final class HttpBenchmarkServer {
     public static final String HEALTH_PATH = "/health";
     public static final String WORK_PATH = "/work";
     public static final String METRICS_PATH = "/metrics";
+    public static final String PROMETHEUS_PATH = "/prometheus";
 
     /** Số request /work được chạy cùng lúc. Task M2.4: xem docs/lessons/M2-04-overload.md. */
     public static final int WORK_MAX_CONCURRENT = 4;
@@ -74,6 +76,8 @@ public final class HttpBenchmarkServer {
         HttpServer newServer = HttpServer.create(new InetSocketAddress(this.requestedPort), 0);
         ExecutorService newWorkers = Executors.newFixedThreadPool(this.maxConcurrentWork + 1, new NamedThreadFactory(WORKER_THREAD_PREFIX));
         newServer.setExecutor(newWorkers);
+        newServer.createContext(PROMETHEUS_PATH, new ErrorHandlingHandler(
+                new PrometheusHandler(this.stats, (ThreadPoolExecutor) newWorkers, WORKER_THREAD_PREFIX)));
 
         newServer.createContext(HEALTH_PATH, new ErrorHandlingHandler(new HealthHandler()));
         newServer.createContext(METRICS_PATH, new ErrorHandlingHandler(new MetricsHandler()));
