@@ -35,3 +35,7 @@ bin/
 ### Tài liệu cá nhân, chỉ giữ ở máy ###
 /docs/LEARNING_PROGRESS.md
 /docs/CAPSTONE_PROGRESS.md
+
+### IntelliJ (tự sinh lại từ pom.xml) ###
+.idea/
+*.iml
