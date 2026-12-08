@@ -18,6 +18,8 @@ JDK 11 trở lên (phần client dùng `java.net.http.HttpClient`). Đã kiểm 
 ./scripts/run-server.sh 8080
 ```
 
+Số request `/work` chạy cùng lúc mặc định là 2, đổi bằng `-Dwork.maxConcurrent=N` (với container: `JAVA_OPTS`).
+
 Chạy server trong container giới hạn 1 CPU, 3 GB (cần Docker và image `eclipse-temurin:17-jre`):
 
 ```bash

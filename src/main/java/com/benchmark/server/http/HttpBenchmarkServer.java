@@ -24,11 +24,11 @@ public final class HttpBenchmarkServer {
     /** Số request /work được chạy cùng lúc. Task M2.4: xem docs/lessons/M2-04-overload.md. */
     public static final int WORK_MAX_CONCURRENT = 4;
 
-    private static final int WORKER_THREADS = 5;
     private static final String WORKER_THREAD_PREFIX = "http-worker-";
 
     private final int requestedPort;
     private final Workload workload;
+    private final int maxConcurrentWork;
     private final ServerStats stats = new ServerStats();
     private HttpServer server = null;
     private ExecutorService workers = null;
@@ -46,6 +46,18 @@ public final class HttpBenchmarkServer {
      * @param workload việc nặng chạy cho mỗi request /work hợp lệ
      */
     public HttpBenchmarkServer(int port, Workload workload) {
+        this(port, workload, WORK_MAX_CONCURRENT);
+    }
+
+    /**
+     * @param maxConcurrentWork số request /work chạy cùng lúc, tối thiểu 1. Pool có thêm đúng một thread để
+     *                          luôn còn người trả 503, /health và /metrics.
+     */
+    public HttpBenchmarkServer(int port, Workload workload, int maxConcurrentWork) {
+        if (maxConcurrentWork < 1) {
+            throw new IllegalArgumentException("maxConcurrentWork must be at least 1: " + maxConcurrentWork);
+        }
+        this.maxConcurrentWork = maxConcurrentWork;
         if (port < 0 || port > 65535) {
             throw new IllegalArgumentException("port must be between 0 and 65535: " + port);
         }
@@ -60,7 +72,7 @@ public final class HttpBenchmarkServer {
         }
 
         HttpServer newServer = HttpServer.create(new InetSocketAddress(this.requestedPort), 0);
-        ExecutorService newWorkers = Executors.newFixedThreadPool(WORKER_THREADS, new NamedThreadFactory(WORKER_THREAD_PREFIX));
+        ExecutorService newWorkers = Executors.newFixedThreadPool(this.maxConcurrentWork + 1, new NamedThreadFactory(WORKER_THREAD_PREFIX));
         newServer.setExecutor(newWorkers);
 
         newServer.createContext(HEALTH_PATH, new ErrorHandlingHandler(new HealthHandler()));
@@ -68,7 +80,7 @@ public final class HttpBenchmarkServer {
         newServer.createContext(
                 WORK_PATH,
                 new ErrorHandlingHandler(new ConcurrencyLimitHandler(
-                        new WorkHandler(this.workload), WORK_MAX_CONCURRENT, this.stats
+                        new WorkHandler(this.workload), this.maxConcurrentWork, this.stats
                         )
                 )
         );
