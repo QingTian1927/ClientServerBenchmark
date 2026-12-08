@@ -26,6 +26,9 @@ bin/
 ### VS Code ###
 .vscode/
 
+### Kết quả benchmark sinh ra khi chạy ###
+/results/
+
 ### Mac OS ###
 .DS_Store
 
