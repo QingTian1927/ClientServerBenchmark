@@ -58,3 +58,4 @@ Chưa tạo trước package rỗng.
 - [Bài M3-02: Gom kết quả và bộ phát tải](docs/lessons/M3-02-load-generator.md)
 - [Bài M3-03: Tổng hợp kết quả và percentile](docs/lessons/M3-03-summary.md)
 - [Bài M4-01: Ghi báo cáo CSV](docs/lessons/M4-01-csv-report.md)
+- [Bài M4-02: Chạy nhiều mức tải, có làm nóng](docs/lessons/M4-02-sweep.md)
