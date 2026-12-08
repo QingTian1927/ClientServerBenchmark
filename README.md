@@ -53,6 +53,7 @@ Chưa tạo trước package rỗng.
 
 ## Tài liệu
 
+- [**Báo cáo tuning** (bản nháp)](docs/TUNING_REPORT.md)
 - [Bài M1-01: HTTP Server](docs/lessons/M1-01-http-server.md)
 - [Bài M1-02: Exception handling](docs/lessons/M1-02-exception-handling.md)
 - [Bài M1-03: Endpoint `/work`](docs/lessons/M1-03-work-endpoint.md)
