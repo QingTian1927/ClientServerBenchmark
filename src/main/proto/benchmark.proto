@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+option java_package = "com.benchmark.server.grpc.proto";
+option java_multiple_files = true;
+
+service BenchmarkService {
+  rpc Work (WorkRequest) returns (WorkResponse);
+}
+
+message WorkRequest {
+  optional int32 duration_ms = 1;
+}
+
+message WorkResponse {
+  int32 duration_ms = 1;
+}

@@ -6,7 +6,9 @@ Trạng thái: Milestone 1 (`/health`, `/work`) hoàn thành ngày 30/11/2026. M
 
 ## Yêu cầu
 
-JDK 11 trở lên (phần client dùng `java.net.http.HttpClient`). Đã kiểm tra trên OpenJDK 17.0.21.1; `scripts/build.sh` dừng với thông báo rõ nếu `javac` cũ hơn 11.
+JDK 17. Đã kiểm tra trên OpenJDK 17.0.21.1; `scripts/build.sh` dừng với thông báo rõ nếu `javac` cũ hơn 17.
+
+Build bằng Maven qua `./mvnw`, không cần cài Maven. Lần build đầu cần mạng để tải Maven và thư viện (gRPC, Protocol Buffers, JUnit) từ Maven Central.
 
 ## Lệnh
 
@@ -44,7 +46,8 @@ src/main/java/com/benchmark/metrics/       Số liệu tiến trình (CPU, heap,
 src/test/java/com/benchmark/               JUnit 5 tests
 scripts/                                   build, test, run
 monitoring/                                Prometheus và Grafana chạy bằng Docker
-lib/                                       JUnit standalone jar
+pom.xml, mvnw                              Cấu hình build Maven
+lib/                                       JUnit standalone jar (không còn dùng từ khi có Maven)
 docs/                                      bài học
 ```
 
@@ -72,3 +75,4 @@ Chưa tạo trước package rỗng.
 - [Bài M4-02: Chạy nhiều mức tải, có làm nóng](docs/lessons/M4-02-sweep.md)
 - [Bài M4-03: CPU, bộ nhớ, GC của server](docs/lessons/M4-03-server-usage.md)
 - [Bài X-01: Prometheus và Grafana](docs/lessons/X-01-prometheus.md)
+- [Bài M6-01: gRPC và file `.proto`](docs/lessons/M6-01-grpc.md)
