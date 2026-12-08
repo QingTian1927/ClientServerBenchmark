@@ -19,6 +19,7 @@ public final class HttpBenchmarkServer {
 
     public static final String HEALTH_PATH = "/health";
     public static final String WORK_PATH = "/work";
+    public static final String METRICS_PATH = "/metrics";
 
     /** Số request /work được chạy cùng lúc. Task M2.4: xem docs/lessons/M2-04-overload.md. */
     public static final int WORK_MAX_CONCURRENT = 4;
@@ -63,6 +64,7 @@ public final class HttpBenchmarkServer {
         newServer.setExecutor(newWorkers);
 
         newServer.createContext(HEALTH_PATH, new ErrorHandlingHandler(new HealthHandler()));
+        newServer.createContext(METRICS_PATH, new ErrorHandlingHandler(new MetricsHandler()));
         newServer.createContext(
                 WORK_PATH,
                 new ErrorHandlingHandler(new ConcurrencyLimitHandler(

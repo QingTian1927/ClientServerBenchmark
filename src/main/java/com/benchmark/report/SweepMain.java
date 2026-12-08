@@ -2,6 +2,7 @@ package com.benchmark.report;
 
 import com.benchmark.client.LoadGenerator;
 import com.benchmark.client.WorkClient;
+import com.benchmark.metrics.ProcessMetrics;
 
 import java.io.IOException;
 import java.net.URI;
@@ -15,6 +16,7 @@ public final class SweepMain {
     private static final int WORK_DURATION_MS = 5;
     private static final int MAX_IN_FLIGHT = 100;
     private static final Path CSV_FILE = Path.of("results", "benchmark.csv");
+    private static final Path SERVER_FILE = Path.of("results", "server.csv");
 
     private SweepMain() {
     }
@@ -30,10 +32,19 @@ public final class SweepMain {
 
         System.out.println("levels=" + levels + ", warmup=" + warmup.toSeconds() + "s, mỗi mức "
                 + measure.toSeconds() + "s, " + url);
+        ServerUsageLog serverLog = new ServerUsageLog(url, SERVER_FILE);
+        boolean[] warmingUp = {!warmup.isZero()}; // lần gọi đầu tiên là làm nóng, không ghi
         Sweep.run((rps, duration) -> {
             System.out.println("đang chạy " + rps + " rps trong " + duration.toSeconds() + "s ...");
-            return generator.run(rps, duration, WORK_DURATION_MS, MAX_IN_FLIGHT);
+            ProcessMetrics before = serverLog.read();
+            LoadGenerator.LoadResult result = generator.run(rps, duration, WORK_DURATION_MS, MAX_IN_FLIGHT);
+            if (warmingUp[0]) {
+                warmingUp[0] = false;
+            } else {
+                serverLog.record(rps, before);
+            }
+            return result;
         }, levels, warmup, measure, CSV_FILE);
-        System.out.println("xong, xem " + CSV_FILE);
+        System.out.println("xong, xem " + CSV_FILE + " và " + SERVER_FILE);
     }
 }

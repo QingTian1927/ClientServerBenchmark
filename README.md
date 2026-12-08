@@ -32,6 +32,7 @@ src/main/java/com/benchmark/workload/      Workload (CPU)
 src/main/java/com/benchmark/concurrent/    Cấu hình thread pool (bài đào sâu)
 src/main/java/com/benchmark/client/        HTTP client (M3)
 src/main/java/com/benchmark/report/        Tổng hợp số liệu và chạy benchmark
+src/main/java/com/benchmark/metrics/       Số liệu tiến trình (CPU, heap, GC)
 src/test/java/com/benchmark/               JUnit 5 tests
 scripts/                                   build, test, run
 lib/                                       JUnit standalone jar
@@ -59,3 +60,4 @@ Chưa tạo trước package rỗng.
 - [Bài M3-03: Tổng hợp kết quả và percentile](docs/lessons/M3-03-summary.md)
 - [Bài M4-01: Ghi báo cáo CSV](docs/lessons/M4-01-csv-report.md)
 - [Bài M4-02: Chạy nhiều mức tải, có làm nóng](docs/lessons/M4-02-sweep.md)
+- [Bài M4-03: CPU, bộ nhớ, GC của server](docs/lessons/M4-03-server-usage.md)
