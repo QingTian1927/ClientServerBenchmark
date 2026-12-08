@@ -76,3 +76,4 @@ Chưa tạo trước package rỗng.
 - [Bài M4-03: CPU, bộ nhớ, GC của server](docs/lessons/M4-03-server-usage.md)
 - [Bài X-01: Prometheus và Grafana](docs/lessons/X-01-prometheus.md)
 - [Bài M6-01: gRPC và file `.proto`](docs/lessons/M6-01-grpc.md)
+- [Bài M6-02: Service gRPC](docs/lessons/M6-02-grpc-service.md)
