@@ -17,7 +17,7 @@ import java.util.concurrent.CompletionException;
  *
  * Task M3.1: xem docs/lessons/M3-01-http-client.md.
  */
-public final class WorkClient {
+public final class WorkClient implements AsyncWorkClient {
     private final HttpClient http;
     private final URI baseUri;
     private final Duration requestTimeout;
@@ -85,6 +85,7 @@ public final class WorkClient {
      *
      * @param intendedStartNanos giờ dự định gửi
      */
+    @Override
     public CompletableFuture<RequestResult> getAsync(int durationMs, long intendedStartNanos) {
         HttpRequest request = HttpRequest.newBuilder(URI.create(baseUri + "/work?durationMs=" + durationMs))
                 .timeout(requestTimeout)

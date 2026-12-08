@@ -9,5 +9,6 @@ if [ "$JAVAC_MAJOR" -lt 17 ]; then
     exit 1
 fi
 
-./mvnw -B -q clean compile
+# copy-dependencies: chép jar thư viện ra out/build/lib để chạy bằng lệnh java thường.
+./mvnw -B -q clean compile dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=out/build/lib
 echo "Build OK -> out/build/classes"

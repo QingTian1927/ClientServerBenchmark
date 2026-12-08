@@ -13,16 +13,16 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class LoadGenerator {
 
-    private final WorkClient client;
+    private final AsyncWorkClient client;
 
-    public LoadGenerator(WorkClient client) {
+    public LoadGenerator(AsyncWorkClient client) {
         this.client = Objects.requireNonNull(client, "client");
     }
 
     /**
      * Phát đúng {@code targetRps * duration(giây)} request, request thứ k có giờ dự định gửi là
      * {@code start + k * (1 giây / targetRps)} (tính từ k, không tính từ "bây giờ"), rồi chờ mọi request đã gửi
-     * hoàn tất trước khi trả về (mỗi request có timeout riêng của {@link WorkClient} nên chắc chắn kết thúc;
+     * hoàn tất trước khi trả về (mỗi request có timeout riêng của client nên chắc chắn kết thúc;
      * chờ tối đa 60 giây cho chắc).
      *
      * Nếu đã có {@code maxInFlight} request đang bay khi tới nhịp thì request đó KHÔNG được gửi mà tính là

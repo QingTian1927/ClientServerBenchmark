@@ -4,6 +4,5 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ./scripts/build.sh
-# gRPC cần thêm thư viện lúc chạy: chép các jar ra một thư mục rồi đưa vào classpath.
-./mvnw -B -q dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=out/build/lib
+# gRPC cần thêm thư viện lúc chạy (build.sh đã chép vào out/build/lib).
 exec java ${JAVA_OPTS:-} -cp "out/build/classes:out/build/lib/*" com.benchmark.server.grpc.GrpcServerMain "$@"

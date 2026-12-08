@@ -37,7 +37,13 @@ Chạy server trong container giới hạn 1 CPU, 3 GB (cần Docker và image `
 Chạy tải vào server đang bật (sau khi build): `[rps] [giây] [maxInFlight] [url]`
 
 ```bash
-java -cp out/build/classes com.benchmark.report.BenchmarkMain 100 10
+java -cp "out/build/classes:out/build/lib/*" com.benchmark.report.BenchmarkMain 100 10
+```
+
+Gửi bằng gRPC vào gRPC server (kết quả ghi riêng vào `results/benchmark-grpc.csv`):
+
+```bash
+java -cp "out/build/classes:out/build/lib/*" com.benchmark.report.BenchmarkMain 100 10 100 grpc://127.0.0.1:50051
 ```
 
 ## Cấu trúc
@@ -84,3 +90,4 @@ Chưa tạo trước package rỗng.
 - [Bài M6-01: gRPC và file `.proto`](docs/lessons/M6-01-grpc.md)
 - [Bài M6-02: Service gRPC](docs/lessons/M6-02-grpc-service.md)
 - [Bài M6-03: Giới hạn tải và chạy gRPC server](docs/lessons/M6-03-grpc-limit.md)
+- [Bài M6-04: Client gRPC](docs/lessons/M6-04-grpc-client.md)
