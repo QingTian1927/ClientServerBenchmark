@@ -51,4 +51,36 @@ curl -s http://127.0.0.1:8080/prometheus
 
 - **Thời gian request chờ trong hàng đợi** (mentor nhắc "waiting time"): chưa đo. `pool_queue_size` chỉ cho biết có
   bao nhiêu việc đang chờ, không cho biết chờ bao lâu.
-- Chặng B: chạy Prometheus. Chặng C: Grafana.
+
+## 6. Chặng B: chạy Prometheus và Grafana
+
+Cấu hình nằm trong `monitoring/` (Prometheus 3.16.0, Grafana 13.3.2, đọc server mỗi 2 giây).
+
+```bash
+docker compose -f monitoring/docker-compose.yml up -d
+```
+
+Server phải đang mở cổng 8080. Kiểm tra Prometheus có đọc được không: mở http://127.0.0.1:9090/targets, trạng thái
+phải là `UP`.
+
+Dừng khi học xong:
+
+```bash
+docker compose -f monitoring/docker-compose.yml down
+```
+
+## 7. Chặng C: tự vẽ biểu đồ
+
+Mở http://127.0.0.1:3000, tạo Dashboard, thêm một panel với nguồn Prometheus đã khai sẵn.
+
+| Panel | Truy vấn |
+|---|---|
+| Thành công mỗi giây | `rate(work_completed_total[10s])` |
+| Bị từ chối mỗi giây | `rate(work_rejected_total[10s])` |
+| CPU (%) | `rate(process_cpu_millis_total[10s]) / 10` |
+| Thread theo trạng thái | `pool_threads_by_state` |
+| Hàng đợi của pool | `pool_queue_size` |
+
+`process_cpu_millis_total` tăng 1.000 mỗi giây khi bận trọn một CPU, nên chia 10 ra phần trăm.
+
+Lưu ý khi đọc: `/prometheus` dùng chung pool với `/work`, nên chính lần đọc số cũng chiếm một thread.

@@ -43,6 +43,7 @@ src/main/java/com/benchmark/report/        Tổng hợp số liệu và chạy b
 src/main/java/com/benchmark/metrics/       Số liệu tiến trình (CPU, heap, GC)
 src/test/java/com/benchmark/               JUnit 5 tests
 scripts/                                   build, test, run
+monitoring/                                Prometheus và Grafana chạy bằng Docker
 lib/                                       JUnit standalone jar
 docs/                                      bài học
 ```

@@ -1,0 +1,10 @@
+# Prometheus ghé server mỗi 2 giây (mặc định là 15 giây, quá thưa cho các lượt tải ngắn).
+global:
+  scrape_interval: 2s
+
+scrape_configs:
+  - job_name: benchmark-server
+    metrics_path: /prometheus
+    static_configs:
+      # server mở cổng 8080 trên máy thật; từ trong container gọi ra bằng tên này (Docker Desktop)
+      - targets: ["host.docker.internal:8080"]
