@@ -40,6 +40,12 @@ Chạy tải vào server đang bật (sau khi build): `[rps] [giây] [maxInFligh
 java -cp "out/build/classes:out/build/lib/*" com.benchmark.report.BenchmarkMain 100 10
 ```
 
+gRPC server trong container cùng giới hạn (cổng 50051, `/metrics` ở 8081):
+
+```bash
+./scripts/run-grpc-server-limited.sh
+```
+
 Gửi bằng gRPC vào gRPC server (kết quả ghi riêng vào `results/benchmark-grpc.csv`):
 
 ```bash

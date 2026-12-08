@@ -1,4 +1,4 @@
-# Báo cáo tuning HTTP server (bản nháp, 08/12/2026)
+# Báo cáo tuning HTTP và gRPC server (bản nháp, 08/12/2026)
 
 ## 1. Tóm tắt
 
@@ -9,6 +9,7 @@ Server HTTP giới hạn **1 CPU, 3 GB**, mỗi request `/work` tốn **5 ms CPU
 | Server chịu được bao nhiêu? | khoảng **196 request thành công mỗi giây**, CPU 100% |
 | Gửi 1.000 RPS thì sao? | client gửi đủ 1.000/s; 191/s thành công, 81% nhận `503`; p95 34 ms |
 | Tuning được gì? | độ trễ giảm; thông lượng gần như không đổi |
+| gRPC có khác không? | trong điều kiện đã đo, trần và độ trễ gần như HTTP (mục 8) |
 
 **1.000 request thành công mỗi giây không đạt được** với cấu hình này (xem mục 2).
 
@@ -110,14 +111,38 @@ theo thứ tự ngược.
 Bộ nhớ và GC không phải nút thắt. Thông lượng thấp hơn mức gửi 300 (191 so với 196), có thể do tốn CPU để từ chối
 nhiều request hơn; chưa đo riêng.
 
-## 8. Giới hạn của phép đo
+## 8. HTTP so với gRPC
+
+Hai server cùng giới hạn container, cùng workload 5 ms, cùng N = 2 và pool N + 1 thread, cùng bộ phát tải. Mỗi mức 20
+giây, làm nóng 15 giây, server khởi động lại trước mỗi lượt. Ba lượt mỗi giao thức, chạy xen kẽ. Bảng ghi khoảng thấp
+nhất đến cao nhất của ba lượt.
+
+| Gửi (RPS) | Thành công/s HTTP | Thành công/s gRPC | p95 thành công HTTP (ms) | p95 thành công gRPC (ms) | CPU HTTP | CPU gRPC |
+|---|---|---|---|---|---|---|
+| 100 | 100 | 100 | 8,1–8,2 | 8,2–8,3 | 52% | 52–53% |
+| 150 | 149,6–149,8 | 149,4–149,7 | 7,3 | 7,2–7,4 | 77% | 77–79% |
+| 200 | 194–197 | 194–195 | 8,2–10,3 | 10,7–11,3 | 100% | 100% |
+| 300 | 196,7–197,3 | 193–195 | 38,7–39,0 | 38,3–40,0 | 100% | 100% |
+| 1.000 | 185,5–190,1 | 187,5–190,0 | 49,2–50,3 | 50,3–51,5 | 100% | 100% |
+
+- **Đổi giao thức không nâng trần:** phần lớn thời gian CPU của mỗi request là 5 ms công việc, giao thức không đụng tới.
+- Ở 200 và 300 RPS, gRPC thấp hơn HTTP rất ít (khoảng 1% thông lượng ở 300; p95 cao hơn 1–3 ms ở 200). Ba lượt là ít,
+  chưa tìm nguyên nhân.
+- Ở 1.000 RPS, p50 của **mọi** request là 3,0–3,3 ms (HTTP) so với 5,5–5,7 ms (gRPC). Khoảng 81% request bị từ chối,
+  nên số này chủ yếu phản ánh thời gian nhận được lời từ chối.
+
+**Không nên suy rộng thành "gRPC không nhanh hơn HTTP".** Tin nhắn ở đây chỉ vài byte và công việc tốn CPU lấn át.
+Client gRPC dùng một kết nối HTTP/2 cho mọi lời gọi, client HTTP/1.1 dùng nhiều kết nối. Chưa đo với tin lớn, không có
+workload, hay streaming.
+
+## 9. Giới hạn của phép đo
 
 - `--cpus=1` là hạn mức thời gian trên máy ảo nhiều lõi, không giống hẳn một máy chỉ có 1 vCPU.
 - Client và server cùng một máy; request đi qua lớp mạng của Docker trên macOS.
 - Mỗi lượt ngắn (20–30 giây), chưa đo chạy dài.
 - Chưa thử: hàng chờ ngắn thay cho từ chối ngay, JVM flags, loại GC khác.
 
-## 9. Câu hỏi cần xác nhận
+## 10. Câu hỏi cần xác nhận
 
 1. 1.000 RPS là tải client gửi vào, hay số request phải thành công?
 2. Công việc 5 ms nằm ở server (giả định hiện tại)?
@@ -125,14 +150,24 @@ nhiều request hơn; chưa đo riêng.
 4. "1 CPU, 3 GB" là giới hạn container hay của máy?
 5. Có được dùng `com.sun.net.httpserver` cho yêu cầu "HTTP core Java" không?
 
-## 10. Cách chạy lại
+## 11. Cách chạy lại
 
 ```bash
 ./scripts/run-server-limited.sh 8080
 ```
 
 ```bash
-java -cp out/build/classes com.benchmark.report.SweepMain 100,150,200,300 20 10
+java -cp "out/build/classes:out/build/lib/*" com.benchmark.report.SweepMain 100,150,200,300 20 10
+```
+
+So sánh gRPC (kết quả ghi vào `results/benchmark-grpc.csv` và `results/server-grpc.csv`):
+
+```bash
+./scripts/run-grpc-server-limited.sh
+```
+
+```bash
+java -cp "out/build/classes:out/build/lib/*" com.benchmark.report.SweepMain 100,150,200,300,1000 20 15 grpc://127.0.0.1:50051
 ```
 
 Đổi cấu hình server qua `JAVA_OPTS`, ví dụ về baseline:
