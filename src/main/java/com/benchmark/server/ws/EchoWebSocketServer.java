@@ -16,7 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Server WebSocket tối thiểu: chào client ngay khi nối (server nói trước), rồi nhắc lại mọi tin nhận được.
- * Mỗi kết nối giữ riêng một thread suốt đời nó. Chỉ nghe trên 127.0.0.1.
+ * Mỗi kết nối giữ riêng một thread suốt đời nó. Mặc định chỉ nghe trên 127.0.0.1 ({@code -Dws.bind} để đổi).
  *
  * Do mentor viết, dùng {@link WebSocketCodec} của bạn.
  */
@@ -28,7 +28,12 @@ public final class EchoWebSocketServer implements AutoCloseable {
     private final Set<Socket> open = ConcurrentHashMap.newKeySet();
 
     public EchoWebSocketServer(int port) throws IOException {
-        serverSocket = new ServerSocket(port, 50, InetAddress.getLoopbackAddress());
+        this(port, InetAddress.getLoopbackAddress(), 50);
+    }
+
+    /** Nghe trên địa chỉ khác (ví dụ 0.0.0.0 trong container) và hàng đợi chờ nhận lớn hơn khi có nhiều client nối cùng lúc. */
+    public EchoWebSocketServer(int port, InetAddress bind, int backlog) throws IOException {
+        serverSocket = new ServerSocket(port, backlog, bind);
         Thread acceptor = new Thread(this::acceptLoop, "ws-accept");
         acceptor.setDaemon(true);
         acceptor.start();
@@ -128,7 +133,9 @@ public final class EchoWebSocketServer implements AutoCloseable {
 
     /** EchoWebSocketServer [port], mặc định 8090. */
     public static void main(String[] args) throws IOException, InterruptedException {
-        EchoWebSocketServer server = new EchoWebSocketServer(args.length > 0 ? Integer.parseInt(args[0]) : 8090);
+        int port = args.length > 0 ? Integer.parseInt(args[0]) : 8090;
+        InetAddress bind = InetAddress.getByName(System.getProperty("ws.bind", "127.0.0.1"));
+        EchoWebSocketServer server = new EchoWebSocketServer(port, bind, Integer.getInteger("ws.backlog", 50));
         System.out.println("WebSocket server: ws://127.0.0.1:" + server.port());
         Thread.currentThread().join();
     }
