@@ -214,6 +214,30 @@ giây; ba lượt ở 1.000 RPS và hai lượt ở 150 RPS, xen kẽ ba server.
 - Chỉ thử 1 event loop (cấu hình mặc định của ta) và chưa thử số thread khác. Chưa đo bộ nhớ, và chưa đo ở số kết nối
   lớn, là chỗ event loop được kỳ vọng hơn thread-per-connection.
 
+### 9.2 HTTP server trong Kubernetes (K3s)
+
+Cùng HTTP server, cùng workload 5 ms, N = 2. Trong K8s: Deployment 1 bản, `limits` và `requests` đều `cpu: "1"`,
+`memory: 3Gi` (`k8s/server.yaml`), cụm K3s 1 node chạy trong Docker Desktop (k3d). Mỗi lượt dựng lại Pod, làm nóng 10
+giây, đo 30 giây ở 1.000 RPS, ba vòng, xen kẽ ba cách đặt máy phát tải:
+
+- **docker:** server chạy `docker run --cpus=1`, client ở máy chủ (mốc so sánh, như các mục trên).
+- **incluster:** client là một Job trong cùng cluster, gọi qua Service `benchmark-server`.
+- **pf:** client ở máy chủ, gọi qua `kubectl port-forward`.
+
+| Cách | Thành công/s (3 lượt) | p50 mọi request (ms) | p95 mọi request (ms) | Kỳ bị throttle / 300 |
+|---|---|---|---|---|
+| docker | 189,3–190,2 | 3,8–4,2 | 36,8–37,9 | 299–300 |
+| K8s, client trong cluster | 189,5–190,0 | 1,2 | 20,5–32,1 | 294–299 |
+| K8s, client qua port-forward | 187,0–188,9 | 1,7–4,6 | 25,0–37,4 | 293–299 |
+
+- **Trần thông lượng trong K8s bằng `docker run`** (189,5–190,0 so với 189,3–190,2). Giới hạn `cpu: "1"` thực chất là cùng
+  một hạn ngạch cgroup (`cpu.max = 100000 100000`, đã đọc trong Pod), và Pod cũng bị throttle gần như mọi kỳ như mục 8.
+- Qua `port-forward` thông lượng thấp hơn khoảng 1% (187,0–188,9), có thể do bước chuyển tiếp thêm, nhưng ba lượt là ít.
+- **Độ trễ không so sánh trực tiếp được giữa các cách**, vì máy phát tải ở chỗ khác nhau (khác đường mạng và khác CPU
+  dùng chung). Khi client ở trong cluster, p50 mọi request là 1,2 ms so với 3,8–4,2 ms ở `docker`, và p95 dao động lớn
+  giữa các lượt (20,5–32,1). Chưa tách được phần do K8s và phần do vị trí client.
+- Chưa thử: gRPC hay Vert.x trong K8s, nhiều Pod sau một Service, `cpu` limit khác `requests`, và đo trên cụm nhiều node.
+
 ## 10. Giới hạn của phép đo
 
 - `--cpus=1` là hạn mức thời gian trên máy ảo nhiều lõi, không giống hẳn một máy chỉ có 1 vCPU.
