@@ -15,6 +15,7 @@
         <grpc.version>1.86.0</grpc.version>
         <!-- Cùng bản protobuf mà gRPC 1.86.0 khai báo, để code sinh ra khớp với thư viện lúc chạy. -->
         <protobuf.version>3.25.9</protobuf.version>
+        <vertx.version>5.2.3</vertx.version>
     </properties>
 
     <dependencyManagement>
@@ -45,6 +46,12 @@
         <dependency>
             <groupId>io.grpc</groupId>
             <artifactId>grpc-stub</artifactId>
+        </dependency>
+        <!-- Event loop, HTTP server và WebSocket server (kéo theo các module Netty riêng). -->
+        <dependency>
+            <groupId>io.vertx</groupId>
+            <artifactId>vertx-core</artifactId>
+            <version>${vertx.version}</version>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
