@@ -99,3 +99,4 @@ Chưa tạo trước package rỗng.
 - [Bài M6-04: Client gRPC](docs/lessons/M6-04-grpc-client.md)
 - [Bài WS-01: WebSocket tự viết](docs/lessons/WS-01-websocket.md)
 - [Bài V-01: Vert.x, event loop và worker pool](docs/lessons/V-01-vertx.md)
+- [Bài K8s-01: chạy server trong Kubernetes (K3s local)](docs/lessons/K8s-01-kubernetes.md)

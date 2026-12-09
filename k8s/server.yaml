@@ -1,0 +1,46 @@
+# K8s-01: chạy HTTP server trong K8s với giới hạn y hệt `docker run --cpus=1 --memory=3g`.
+# Điền các chỗ ___ (xem docs/lessons/K8s-01-kubernetes.md), rồi chạy ./scripts/k8s-check.sh
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: benchmark-server
+spec:
+  replicas: 1            # bước 1: mấy bản server?
+  selector:
+    matchLabels:
+      app: benchmark-server
+  template:
+    metadata:
+      labels:
+        app: benchmark-server
+    spec:
+      containers:
+        - name: server
+          image: benchmark-server:dev
+          imagePullPolicy: IfNotPresent   # image được nạp tay vào cluster, không có registry để kéo về
+          args: ["com.benchmark.server.http.ServerMain", "8080"]
+          ports:
+            - containerPort: 8080            # bước 2: server nghe cổng nào?
+          resources:
+            requests:
+              cpu: "1"
+              memory: 3Gi
+            limits:
+              cpu: "1"                      # bước 3: giới hạn CPU
+              memory: 3Gi                   # bước 3: giới hạn bộ nhớ
+          readinessProbe:
+            httpGet:
+              path: /health                     # bước 4: đường dẫn kiểm tra sống
+              port: 8080
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: benchmark-server
+spec:
+  selector:
+    app: benchmark-server
+  ports:
+    - port: 80
+      targetPort: 8080                       # bước 2: chuyển tới cổng nào của container?
