@@ -17,6 +17,7 @@ public final class ResultCollector {
     private final long[] counts = new long[Outcome.values().length];
     private final List<Long> latencies = new ArrayList<>();
     private final List<Long> successLatencies = new ArrayList<>();
+    private final List<Long> errorResponseLatencies = new ArrayList<>();
 
     public ResultCollector() {
     }
@@ -29,12 +30,17 @@ public final class ResultCollector {
 
         if (result.outcome().equals(Outcome.SUCCESS)) {
             successLatencies.add(result.latencyNanos());
+            return;
+        }
+
+        if (result.outcome().equals(Outcome.HTTP_ERROR)) {
+            errorResponseLatencies.add(result.latencyNanos());
         }
     }
 
     /** Ảnh chụp bất biến tại một thời điểm: dùng được tiếp dù collector vẫn đang nhận kết quả. */
     public synchronized Snapshot snapshot() {
-        return new Snapshot(counts, latencies, successLatencies);
+        return new Snapshot(counts, latencies, successLatencies, errorResponseLatencies);
     }
 
     /** Ảnh chụp bất biến. Mọi con số trong một ảnh chụp phải khớp nhau (tổng các loại bằng total). */
@@ -44,6 +50,7 @@ public final class ResultCollector {
         private final long[] countsByOutcome;
         private final List<Long> latenciesNanos;
         private final List<Long> successLatenciesNanos;
+        private final List<Long> errorResponseLatenciesNanos;
 
         /**
          * @param countsByOutcome số lượng theo thứ tự {@link Outcome#ordinal()}, độ dài bằng số giá trị của Outcome
@@ -51,6 +58,11 @@ public final class ResultCollector {
          * @param successLatenciesNanos độ trễ của riêng các kết quả SUCCESS, thứ tự tùy ý
          */
         public Snapshot(long[] countsByOutcome, List<Long> latenciesNanos, List<Long> successLatenciesNanos) {
+            this(countsByOutcome, latenciesNanos, successLatenciesNanos, List.of());
+        }
+
+        public Snapshot(long[] countsByOutcome, List<Long> latenciesNanos, List<Long> successLatenciesNanos,
+                        List<Long> errorResponseLatenciesNanos) {
             if (countsByOutcome.length != Outcome.values().length) {
                 throw new IllegalArgumentException("countsByOutcome.length = " + countsByOutcome.length);
             }
@@ -62,6 +74,7 @@ public final class ResultCollector {
             this.countsByOutcome = countsByOutcome.clone();
             this.latenciesNanos = List.copyOf(latenciesNanos);
             this.successLatenciesNanos = List.copyOf(successLatenciesNanos);
+            this.errorResponseLatenciesNanos = List.copyOf(errorResponseLatenciesNanos);
         }
 
         public long total() {
@@ -80,6 +93,11 @@ public final class ResultCollector {
         /** @return bản sao bất biến độ trễ của riêng các kết quả SUCCESS */
         public List<Long> successLatenciesNanos() {
             return successLatenciesNanos;
+        }
+
+        /** @return bản sao bất biến độ trễ của riêng các kết quả HTTP_ERROR (khi quá tải chủ yếu là 503) */
+        public List<Long> errorResponseLatenciesNanos() {
+            return errorResponseLatenciesNanos;
         }
     }
 }
