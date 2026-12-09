@@ -9,6 +9,7 @@ Server HTTP giới hạn **1 CPU, 3 GB**, mỗi request `/work` tốn **5 ms CPU
 | Server chịu được bao nhiêu? | khoảng **196 request thành công mỗi giây**, CPU 100% |
 | Gửi 1.000 RPS thì sao? | client gửi đủ 1.000/s; 191/s thành công, 81% nhận `503`; p95 34 ms |
 | Tuning được gì? | độ trễ giảm; thông lượng gần như không đổi |
+| Vì sao 503 có lúc chậm 35 ms? | container bị cgroup cắt CPU; ghim vào 1 lõi thì p95 của 503 còn 2,6 ms (mục 8) |
 | gRPC có khác không? | trong điều kiện đã đo, trần và độ trễ gần như HTTP (mục 8) |
 
 **1.000 request thành công mỗi giây không đạt được** với cấu hình này (xem mục 2).
@@ -111,7 +112,63 @@ theo thứ tự ngược.
 Bộ nhớ và GC không phải nút thắt. Thông lượng thấp hơn mức gửi 300 (191 so với 196), có thể do tốn CPU để từ chối
 nhiều request hơn; chưa đo riêng.
 
-## 8. HTTP so với gRPC
+## 8. Tuning 3: 503 chậm vì bị cgroup chặn CPU
+
+**Câu hỏi:** 503 lẽ ra trả gần như ngay, nhưng p95 chung đang khoảng 34 ms. Nó nằm ở đâu?
+
+**Bước 1, đo riêng 503.** Số p95 34 ms ở mục 7 là của **mọi** request. Đã thêm dòng `latency error` và hai cột
+`error_p50_ms`, `error_p95_ms` vào báo cáo. Kết quả: p50 của 503 là 1,5 ms nhưng p90 tới 28 ms, nghĩa là đa số trả
+ngay và có một nhóm chờ rất lâu.
+
+**Bước 2, đường đi của một request.** `HttpServer` nhận kết nối, đưa vào hàng đợi của pool, một thread rảnh lấy ra,
+đọc request, chạy `ConcurrencyLimitHandler`. Việc `tryAcquire()` nằm **sau** hàng đợi, nên request sắp bị từ chối vẫn
+phải xếp hàng. Vậy câu hỏi thành: điều gì làm cả hàng đi chậm?
+
+**Giả thuyết:** `--cpus=1` là hạn mức 100 ms CPU mỗi nhịp 100 ms trên máy ảo 10 lõi. Hai thread đang đốt CPU song song
+dùng hết hạn mức sau khoảng 50 ms, rồi **mọi thread của container, kể cả thread đang từ chối, đứng im** tới nhịp sau.
+Số đo ủng hộ: sau hai lượt 30 giây (600 nhịp), `nr_throttled` là 600.
+
+**Thí nghiệm:** giữ `--cpus=1`, thêm `--cpuset-cpus=0` (`CPUSET=0 ./scripts/run-server-limited.sh`). Vẫn là 1 CPU,
+nhưng container không thể tiêu quá hạn mức nên không bị chặn. Ba lượt mỗi cấu hình, chạy xen kẽ, mỗi lượt làm nóng 10
+giây rồi đo 30 giây ở 1.000 RPS. Bảng ghi khoảng thấp nhất đến cao nhất.
+
+| | Chỉ `--cpus=1` | Thêm `--cpuset-cpus=0` |
+|---|---|---|
+| Nhịp bị chặn (30 giây) | 299–300 | **0** |
+| CPU | 100% | 98% |
+| Thành công/s | 189,8–190,9 | 189,8–190,2 |
+| 503: p50 (ms) | 1,5–1,6 | 1,4 |
+| 503: p90 (ms) | 28,2–28,9 | **2,3–2,4** |
+| 503: p95 (ms) | 34,6–35,3 | **2,5–2,6** |
+| 503: p99 (ms) | 43,0–44,2 | **4,3–4,5** |
+| Thành công: p50 (ms) | 6,4–6,5 | 11,0–11,1 |
+| Thành công: p95 (ms) | 51,9–52,4 | **13,4–13,6** |
+| Mọi request: p95 (ms) | 36,8–37,5 | **11,6–11,8** |
+
+**Kết luận:**
+- Cái đuôi chậm của 503 do việc container bị chặn CPU. Bỏ việc bị chặn thì p95 của 503 từ 35 xuống 2,6 ms; thông
+  lượng không đổi (CPU vẫn là nút thắt).
+- Đổi lại, request thành công **chậm hơn ở mức điển hình** (p50 từ 6,5 lên 11,0 ms): hai thread chia một lõi, mỗi
+  thread chỉ được nửa lõi, nên 5 ms CPU mất khoảng 10 ms. Đuôi lại ngắn hơn nhiều (p95 từ 52 xuống 13,4 ms).
+- Chưa làm: chưa gắn công cụ đo bên trong `HttpServer` để chỉ ra chính xác request chờ ở hàng đợi hay ở thread
+  tiếp nhận. Kết luận dựa trên việc thay đổi điều kiện rồi quan sát.
+- Ghim lõi là cách chạy, không phải sửa code. Cần mentor cho biết "1 CPU" của đề có chấp nhận cách này không
+  (mục 11, câu 6).
+
+**Thí nghiệm phụ: `System.nanoTime()` thay cho CPU time trong `CpuWorkload`.** Đã thử trên bản sao, không đưa vào
+code. Một đến hai lượt mỗi dòng, mỗi lượt đo 20 giây ở 1.000 RPS. "CPU mỗi request" là `% CPU / thành công mỗi giây`.
+
+| Cấu hình | Cách đốt 5 ms | Thành công/s | CPU mỗi request |
+|---|---|---|---|
+| Ghim 1 lõi | CPU time (hiện tại) | 187 · 190 | khoảng 5,2 ms |
+| Ghim 1 lõi | `nanoTime` | 264 · 256 | khoảng 3,7 ms |
+| Chỉ `--cpus=1` | CPU time | 187 | khoảng 5,4 ms |
+| Chỉ `--cpus=1` | `nanoTime` | 200 | khoảng 5,0 ms |
+
+Với `nanoTime`, thread bị chờ CPU vẫn thấy thời gian trôi, nên một request tốn ít CPU hơn 5 ms và trần tăng khi nhiều
+thread chia một lõi. Vì đề yêu cầu "5 ms CPU" nên giữ CPU time.
+
+## 9. HTTP so với gRPC
 
 Hai server cùng giới hạn container, cùng workload 5 ms, cùng N = 2 và pool N + 1 thread, cùng bộ phát tải. Mỗi mức 20
 giây, làm nóng 15 giây, server khởi động lại trước mỗi lượt. Ba lượt mỗi giao thức, chạy xen kẽ. Bảng ghi khoảng thấp
@@ -135,22 +192,24 @@ nhất đến cao nhất của ba lượt.
 Client gRPC dùng một kết nối HTTP/2 cho mọi lời gọi, client HTTP/1.1 dùng nhiều kết nối. Chưa đo với tin lớn, không có
 workload, hay streaming.
 
-## 9. Giới hạn của phép đo
+## 10. Giới hạn của phép đo
 
 - `--cpus=1` là hạn mức thời gian trên máy ảo nhiều lõi, không giống hẳn một máy chỉ có 1 vCPU.
 - Client và server cùng một máy; request đi qua lớp mạng của Docker trên macOS.
 - Mỗi lượt ngắn (20–30 giây), chưa đo chạy dài.
 - Chưa thử: hàng chờ ngắn thay cho từ chối ngay, JVM flags, loại GC khác.
 
-## 10. Câu hỏi cần xác nhận
+## 11. Câu hỏi cần xác nhận
 
 1. 1.000 RPS là tải client gửi vào, hay số request phải thành công?
 2. Công việc 5 ms nằm ở server (giả định hiện tại)?
 3. "Dưới 100 ms" áp dụng cho percentile nào, và quan hệ với "p95 200 ms"?
 4. "1 CPU, 3 GB" là giới hạn container hay của máy?
 5. Có được dùng `com.sun.net.httpserver` cho yêu cầu "HTTP core Java" không?
+6. Giới hạn "1 CPU" có chấp nhận cách ghim container vào một lõi (`--cpuset-cpus`), hay phải là hạn mức thời gian
+   (`--cpus=1`)? Hai cách cho độ trễ đuôi khác hẳn nhau (mục 8).
 
-## 11. Cách chạy lại
+## 12. Cách chạy lại
 
 ```bash
 ./scripts/run-server-limited.sh 8080
@@ -168,6 +227,12 @@ So sánh gRPC (kết quả ghi vào `results/benchmark-grpc.csv` và `results/se
 
 ```bash
 java -cp "out/build/classes:out/build/lib/*" com.benchmark.report.SweepMain 100,150,200,300,1000 20 15 grpc://127.0.0.1:50051
+```
+
+Ghim container vào một lõi (Tuning 3):
+
+```bash
+CPUSET=0 ./scripts/run-server-limited.sh 8080
 ```
 
 Đổi cấu hình server qua `JAVA_OPTS`, ví dụ về baseline:
