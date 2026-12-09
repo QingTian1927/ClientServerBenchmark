@@ -192,6 +192,28 @@ nhất đến cao nhất của ba lượt.
 Client gRPC dùng một kết nối HTTP/2 cho mọi lời gọi, client HTTP/1.1 dùng nhiều kết nối. Chưa đo với tin lớn, không có
 workload, hay streaming.
 
+### 9.1 Thêm Vert.x
+
+Server Vert.x 5.2.3 (`VertxServerMain`): 1 event loop nhận request, kiểm tra và từ chối 503 tại chỗ; công việc 5 ms chạy
+ở worker pool N = 2 thread. Cùng container 1 CPU, cùng N = 2. Mỗi lượt khởi động lại server, làm nóng 10 giây, đo 30
+giây; ba lượt ở 1.000 RPS và hai lượt ở 150 RPS, xen kẽ ba server. Đây là loạt đo **khác** với bảng ở mục 9 (thời gian
+đo và làm nóng khác), nên đừng ghép số hai bảng với nhau.
+
+| Gửi (RPS) | Thành công/s HTTP | gRPC | Vert.x | p95 mọi request (ms) HTTP | gRPC | Vert.x |
+|---|---|---|---|---|---|---|
+| 1.000 | 189,2–189,8 | 186,0–188,3 | 189,3–190,9 | 37,5–38,1 | 37,7–45,1 | 34,3–36,1 |
+| 150 | 149,6–149,7 | 148,9–149,3 | 149,3–149,4 | 8,4 | 8,5–8,7 | 8,2–8,4 |
+
+- **Trần thông lượng của ba server gần như bằng nhau** (khác nhau dưới 2%). Vẫn là 5 ms CPU mỗi việc quyết định, không
+  phải khung server.
+- Ở 1.000 RPS, p50 của mọi request: Vert.x 1,4–1,5 ms, HTTP 3,6–3,8 ms, gRPC 6,4–6,8 ms. p95 của Vert.x thấp hơn HTTP
+  khoảng 2–3 ms. Khoảng 81% request là lời từ chối, nên đây chủ yếu là thời gian nhận lời từ chối. Điều này khớp với
+  giả thuyết "từ chối không phải xếp hàng", nhưng chưa có thí nghiệm riêng tách hàng đợi ra, nên chỉ là phù hợp, chưa
+  phải bằng chứng.
+- Cả ba đều bị chặn CPU (`nr_throttled` ≈ 300 trên 300 kỳ) ở 1.000 RPS, đúng như mục 8. Vert.x chưa thử với `CPUSET`.
+- Chỉ thử 1 event loop (cấu hình mặc định của ta) và chưa thử số thread khác. Chưa đo bộ nhớ, và chưa đo ở số kết nối
+  lớn, là chỗ event loop được kỳ vọng hơn thread-per-connection.
+
 ## 10. Giới hạn của phép đo
 
 - `--cpus=1` là hạn mức thời gian trên máy ảo nhiều lõi, không giống hẳn một máy chỉ có 1 vCPU.
@@ -227,6 +249,16 @@ So sánh gRPC (kết quả ghi vào `results/benchmark-grpc.csv` và `results/se
 
 ```bash
 java -cp "out/build/classes:out/build/lib/*" com.benchmark.report.SweepMain 100,150,200,300,1000 20 15 grpc://127.0.0.1:50051
+```
+
+So sánh Vert.x (cổng 8082; chưa có `/metrics` nên dùng `BenchmarkMain`, không dùng `SweepMain`):
+
+```bash
+./scripts/run-vertx-server-limited.sh
+```
+
+```bash
+java -cp "out/build/classes:out/build/lib/*" com.benchmark.report.BenchmarkMain 1000 30 100 http://127.0.0.1:8082
 ```
 
 Ghim container vào một lõi (Tuning 3):
