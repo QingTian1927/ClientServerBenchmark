@@ -238,6 +238,35 @@ giây, đo 30 giây ở 1.000 RPS, ba vòng, xen kẽ ba cách đặt máy phát
   giữa các lượt (20,5–32,1). Chưa tách được phần do K8s và phần do vị trí client.
 - Chưa thử: gRPC hay Vert.x trong K8s, nhiều Pod sau một Service, `cpu` limit khác `requests`, và đo trên cụm nhiều node.
 
+### 9.3 Nhiều kết nối WebSocket: một thread mỗi kết nối so với Vert.x
+
+Hai server echo WebSocket cùng giao thức: `EchoWebSocketServer` (một thread cho mỗi kết nối) và
+`VertxWebSocketServer` (1 event loop). Mỗi server chạy trong container 1 CPU, 3 GB. Client là một container khác trên
+cùng mạng Docker (không giới hạn CPU), mở N kết nối rồi để im 8 giây (lúc này đo thread và bộ nhớ của server), sau đó
+gửi 300 tin thăm dò lên các kết nối rải đều (mỗi lần một tin, đo khứ hồi), rồi cho **cả N kết nối gửi một tin cùng lúc**
+và đo thời gian tới khi nhận đủ N câu trả lời. Ba vòng, xen kẽ hai server; khoảng giá trị của ba vòng.
+
+| Số kết nối | Thread của server (thread / Vert.x) | Bộ nhớ cgroup cuối (MB, thread / Vert.x) | Mở đủ N kết nối (ms, thread / Vert.x) | Đợt gửi đồng loạt (ms, thread / Vert.x) |
+|---|---|---|---|---|
+| 1.000 | 1.015 / 17 | 335–340 / 111–123 | 571–621 / 510–638 | 28–37 / 26–35 |
+| 5.000 | 5.015 / 17 | 636–644 / 164–175 | 1.558–1.710 / 1.277–1.400 | 289–990 / 113–166 |
+| 10.000 | 10.015 / 17 | 988–999 / 235–262 | 2.820–3.068 / 2.051–2.108 | 4.769–5.583 / 215–230 |
+
+- **Số thread của server bằng N cộng khoảng 15 cho thread nền** ở server thread-mỗi-kết-nối, còn Vert.x giữ nguyên 17
+  dù N tăng.
+- **Bộ nhớ** của server thread-mỗi-kết-nối tăng khoảng 94 KB mỗi kết nối so với khoảng 14 KB ở Vert.x (tính từ mức bộ
+  nhớ đầu tới cuối ở N = 10.000). Con số này gồm cả bộ nhớ cgroup đếm chung (như bộ nhớ đệm), không chỉ stack của thread.
+- **Độ trễ khi kết nối nằm im không khác nhau đáng kể**: p50 khứ hồi 0,15–0,27 ms ở cả hai server ở mọi N.
+- **Chỗ khác biệt lớn là lúc nhiều kết nối cùng hoạt động**: với N = 10.000, đợt gửi đồng loạt xong sau 4,8–5,6 giây ở
+  server thread-mỗi-kết-nối so với 0,2 giây ở Vert.x. Phù hợp với việc một CPU phải chia cho khoảng 10.000 thread, nhưng
+  chưa có thí nghiệm riêng (ví dụ đếm số lần chuyển ngữ cảnh) để chứng minh nguyên nhân.
+- Kết quả này **chỉ nói về kết nối im lặng và tin rất ngắn**. Không phải kết luận về công việc tốn CPU: ở `/work`, mục 9.1 cho
+  thấy ba server có cùng trần.
+
+Một lần đo trước đó, khi client chạy ở máy chủ và nối qua cổng Docker mở ra ngoài, hỏng ở khoảng một nửa số lượt
+(`header parser received no bytes`) kể cả khi N = 1.000. Nguyên nhân chưa tìm ra, nhưng chuyển client vào cùng mạng Docker
+thì cả 18 lượt chạy thành công. Số của lần hỏng không dùng.
+
 ## 10. Giới hạn của phép đo
 
 - `--cpus=1` là hạn mức thời gian trên máy ảo nhiều lõi, không giống hẳn một máy chỉ có 1 vCPU.
@@ -283,6 +312,13 @@ So sánh Vert.x (cổng 8082; chưa có `/metrics` nên dùng `BenchmarkMain`, k
 
 ```bash
 java -cp "out/build/classes:out/build/lib/*" com.benchmark.report.BenchmarkMain 1000 30 100 http://127.0.0.1:8082
+```
+
+Nhiều kết nối WebSocket (cần Docker; `thread` hoặc `vertx`, số kết nối mặc định 1.000):
+
+```bash
+./scripts/ws-connections.sh vertx 10000
+./scripts/ws-connections.sh thread 10000
 ```
 
 Ghim container vào một lõi (Tuning 3):
