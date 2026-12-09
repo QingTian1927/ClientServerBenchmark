@@ -93,6 +93,16 @@ public final class Summary {
         return OptionalLong.of(Percentiles.nearestRank(values, percentile));
     }
 
+    /** Percentile độ trễ của riêng các câu trả lời lỗi (khi quá tải chủ yếu là 503); rỗng nếu không có. */
+    public OptionalLong errorLatencyNanos(double percentile) {
+        List<Long> values = result.snapshot().errorResponseLatenciesNanos();
+
+        if (values.isEmpty()) {
+            return OptionalLong.empty();
+        }
+        return OptionalLong.of(Percentiles.nearestRank(values, percentile));
+    }
+
     /** Bản in cho người đọc (mentor viết sẵn, dùng các hàm ở trên). */
     public String toText() {
         return String.format(Locale.ROOT,
@@ -101,14 +111,17 @@ public final class Summary {
                         + "errors: http=%d timeout=%d connection=%d%n"
                         + "sentRps=%.1f successRps=%.1f%n"
                         + "latency all     : p50=%s p90=%s p95=%s p99=%s%n"
-                        + "latency success : p50=%s p90=%s p95=%s p99=%s%n",
+                        + "latency success : p50=%s p90=%s p95=%s p99=%s%n"
+                        + "latency error   : p50=%s p90=%s p95=%s p99=%s%n",
                 result.offered(), result.sent(), result.dropped(), dropRate() * 100,
                 success(), failed(), errorRate() * 100,
                 count(Outcome.HTTP_ERROR), count(Outcome.TIMEOUT), count(Outcome.CONNECTION_ERROR),
                 sentRps(), successRps(),
                 millis(latencyNanos(50)), millis(latencyNanos(90)), millis(latencyNanos(95)), millis(latencyNanos(99)),
                 millis(successLatencyNanos(50)), millis(successLatencyNanos(90)), millis(successLatencyNanos(95)),
-                millis(successLatencyNanos(99)));
+                millis(successLatencyNanos(99)),
+                millis(errorLatencyNanos(50)), millis(errorLatencyNanos(90)), millis(errorLatencyNanos(95)),
+                millis(errorLatencyNanos(99)));
     }
 
     private static String millis(OptionalLong nanos) {

@@ -36,7 +36,7 @@ class CsvReportTest {
     }
 
     private static final String EXPECTED =
-            "50,100,80,20,20,50,6,4,0.7500,40.0,10.0,5.000,200.000,900.000,900.000,200.000";
+            "50,100,80,20,20,50,6,4,0.7500,40.0,10.0,5.000,200.000,900.000,900.000,200.000,5.000,5.000";
 
     @Test
     void row_matchesHeaderOrder() {
@@ -60,7 +60,7 @@ class CsvReportTest {
         Summary nothing = new Summary(
                 new LoadGenerator.LoadResult(10, 0, 10, 1_000 * MS, new ResultCollector().snapshot()));
 
-        assertEquals("10,10,0,10,0,0,0,0,0.0000,0.0,0.0,,,,,", CsvReport.row(10, nothing));
+        assertEquals("10,10,0,10,0,0,0,0,0.0000,0.0,0.0,,,,,,,", CsvReport.row(10, nothing));
     }
 
     @Test

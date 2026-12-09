@@ -20,7 +20,7 @@ public final class CsvReport {
     public static final String HEADER = "target_rps,offered,sent,dropped,"
             + "success,http_error,timeout,connection_error,"
             + "error_rate,sent_rps,success_rps,"
-            + "p50_ms,p90_ms,p95_ms,p99_ms,success_p95_ms";
+            + "p50_ms,p90_ms,p95_ms,p99_ms,success_p95_ms,error_p50_ms,error_p95_ms";
 
     private CsvReport() {
     }
@@ -33,14 +33,15 @@ public final class CsvReport {
     public static String row(int targetRps, Summary summary) {
         // Mỗi dòng đối số ứng với một nhóm cột trong HEADER, cùng thứ tự.
         return String.format(Locale.ROOT,
-                "%d,%d,%d,%d," + "%d,%d,%d,%d," + "%.4f,%.1f,%.1f," + "%s,%s,%s,%s,%s",
+                "%d,%d,%d,%d," + "%d,%d,%d,%d," + "%.4f,%.1f,%.1f," + "%s,%s,%s,%s,%s,%s,%s",
                 targetRps, summary.offered(), summary.sent(), summary.dropped(),
                 summary.count(Outcome.SUCCESS), summary.count(Outcome.HTTP_ERROR),
                 summary.count(Outcome.TIMEOUT), summary.count(Outcome.CONNECTION_ERROR),
                 summary.errorRate(), summary.sentRps(), summary.successRps(),
                 millis(summary.latencyNanos(50)), millis(summary.latencyNanos(90)),
                 millis(summary.latencyNanos(95)), millis(summary.latencyNanos(99)),
-                millis(summary.successLatencyNanos(95)));
+                millis(summary.successLatencyNanos(95)),
+                millis(summary.errorLatencyNanos(50)), millis(summary.errorLatencyNanos(95)));
     }
 
     /** Đổi nano giây sang chuỗi mili giây; không có dữ liệu thì để trống. */
