@@ -97,3 +97,4 @@ Chưa tạo trước package rỗng.
 - [Bài M6-02: Service gRPC](docs/lessons/M6-02-grpc-service.md)
 - [Bài M6-03: Giới hạn tải và chạy gRPC server](docs/lessons/M6-03-grpc-limit.md)
 - [Bài M6-04: Client gRPC](docs/lessons/M6-04-grpc-client.md)
+- [Bài WS-01: WebSocket tự viết](docs/lessons/WS-01-websocket.md)
