@@ -98,3 +98,4 @@ Chưa tạo trước package rỗng.
 - [Bài M6-03: Giới hạn tải và chạy gRPC server](docs/lessons/M6-03-grpc-limit.md)
 - [Bài M6-04: Client gRPC](docs/lessons/M6-04-grpc-client.md)
 - [Bài WS-01: WebSocket tự viết](docs/lessons/WS-01-websocket.md)
+- [Bài V-01: Vert.x, event loop và worker pool](docs/lessons/V-01-vertx.md)
