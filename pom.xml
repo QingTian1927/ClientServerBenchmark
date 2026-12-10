@@ -16,6 +16,7 @@
         <!-- Cùng bản protobuf mà gRPC 1.86.0 khai báo, để code sinh ra khớp với thư viện lúc chạy. -->
         <protobuf.version>3.25.9</protobuf.version>
         <vertx.version>5.2.3</vertx.version>
+        <hbase.version>2.6.7</hbase.version>
     </properties>
 
     <dependencyManagement>
@@ -52,6 +53,13 @@
             <groupId>io.vertx</groupId>
             <artifactId>vertx-core</artifactId>
             <version>${vertx.version}</version>
+        </dependency>
+        <!-- Client của HBase. Bản shaded đóng gói sẵn protobuf/netty/hadoop dưới tên package khác,
+             để protobuf 2.5.0 của hbase-client thường không đụng protobuf 3.25.9 của gRPC. -->
+        <dependency>
+            <groupId>org.apache.hbase</groupId>
+            <artifactId>hbase-shaded-client</artifactId>
+            <version>${hbase.version}</version>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
