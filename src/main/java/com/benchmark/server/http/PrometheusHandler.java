@@ -9,6 +9,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.ThreadPoolExecutor;
+import java.util.function.Supplier;
 
 /** GET /prometheus: bảng số cho Prometheus đọc. */
 final class PrometheusHandler implements HttpHandler {
@@ -16,11 +17,18 @@ final class PrometheusHandler implements HttpHandler {
     private final ServerStats stats;
     private final ThreadPoolExecutor pool;
     private final String threadPrefix;
+    private final Supplier<String> extraMetrics;
 
     PrometheusHandler(ServerStats stats, ThreadPoolExecutor pool, String threadPrefix) {
+        this(stats, pool, threadPrefix, () -> "");
+    }
+
+    /** @param extraMetrics số liệu thêm (đã ở định dạng chữ của Prometheus), được hỏi lại mỗi lần có người đọc */
+    PrometheusHandler(ServerStats stats, ThreadPoolExecutor pool, String threadPrefix, Supplier<String> extraMetrics) {
         this.stats = stats;
         this.pool = pool;
         this.threadPrefix = threadPrefix;
+        this.extraMetrics = extraMetrics;
     }
 
     @Override
@@ -65,6 +73,7 @@ final class PrometheusHandler implements HttpHandler {
         text.append(PrometheusText.metric("jvm_heap_used_bytes", "gauge", process.heapUsedBytes()));
         text.append(PrometheusText.metric("jvm_gc_count_total", "counter", process.gcCount()));
         text.append(PrometheusText.metric("jvm_gc_millis_total", "counter", process.gcMillis()));
+        text.append(extraMetrics.get());
         return text.toString();
     }
 }

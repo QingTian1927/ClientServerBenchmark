@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadPoolExecutor;
+import java.util.function.Supplier;
 
 /**
  * HTTP server của Capstone, dùng com.sun.net.httpserver.HttpServer của JDK.
@@ -31,6 +32,7 @@ public final class HttpBenchmarkServer {
     private final int requestedPort;
     private final Workload workload;
     private final int maxConcurrentWork;
+    private final Supplier<String> extraMetrics;
     private final ServerStats stats = new ServerStats();
     private HttpServer server = null;
     private ExecutorService workers = null;
@@ -56,6 +58,15 @@ public final class HttpBenchmarkServer {
      *                          luôn còn người trả 503, /health và /metrics.
      */
     public HttpBenchmarkServer(int port, Workload workload, int maxConcurrentWork) {
+        this(port, workload, maxConcurrentWork, () -> "");
+    }
+
+    /**
+     * @param extraMetrics số liệu thêm cho /prometheus (định dạng chữ của Prometheus), hỏi lại mỗi lần có người đọc;
+     *                     ví dụ thời gian chạy của workload
+     */
+    public HttpBenchmarkServer(int port, Workload workload, int maxConcurrentWork, Supplier<String> extraMetrics) {
+        this.extraMetrics = Objects.requireNonNull(extraMetrics, "extraMetrics");
         if (maxConcurrentWork < 1) {
             throw new IllegalArgumentException("maxConcurrentWork must be at least 1: " + maxConcurrentWork);
         }
@@ -77,7 +88,7 @@ public final class HttpBenchmarkServer {
         ExecutorService newWorkers = Executors.newFixedThreadPool(this.maxConcurrentWork + 1, new NamedThreadFactory(WORKER_THREAD_PREFIX));
         newServer.setExecutor(newWorkers);
         newServer.createContext(PROMETHEUS_PATH, new ErrorHandlingHandler(
-                new PrometheusHandler(this.stats, (ThreadPoolExecutor) newWorkers, WORKER_THREAD_PREFIX)));
+                new PrometheusHandler(this.stats, (ThreadPoolExecutor) newWorkers, WORKER_THREAD_PREFIX, this.extraMetrics)));
 
         newServer.createContext(HEALTH_PATH, new ErrorHandlingHandler(new HealthHandler()));
         newServer.createContext(METRICS_PATH, new ErrorHandlingHandler(new MetricsHandler()));
