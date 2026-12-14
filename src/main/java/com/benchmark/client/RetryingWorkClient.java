@@ -26,6 +26,8 @@ public final class RetryingWorkClient implements AsyncWorkClient {
     /** Cho số thứ tự lần thử lại (1, 2, 3, ...), trả về số mili giây phải chờ trước lần đó. */
     private final IntToLongFunction delayMillis;
     private final AtomicLong attempts = new AtomicLong();
+    /** {@code null} nghĩa là không giới hạn số lần gọi lại theo ngân sách. */
+    private final RetryBudget budget;
 
     /** Gọi lại ngay, không chờ. */
     public RetryingWorkClient(AsyncWorkClient delegate, int maxRetries) {
@@ -37,6 +39,13 @@ public final class RetryingWorkClient implements AsyncWorkClient {
      * @throws IllegalArgumentException nếu maxRetries âm
      */
     public RetryingWorkClient(AsyncWorkClient delegate, int maxRetries, IntToLongFunction delayMillis) {
+        this(delegate, maxRetries, delayMillis, null);
+    }
+
+    /** Như trên, thêm ngân sách retry dùng chung cho mọi request ({@code null} = không giới hạn). */
+    public RetryingWorkClient(AsyncWorkClient delegate, int maxRetries, IntToLongFunction delayMillis,
+                              RetryBudget budget) {
+        this.budget = budget;
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         if (maxRetries < 0) {
             throw new IllegalArgumentException("maxRetries < 0: " + maxRetries);
@@ -52,13 +61,14 @@ public final class RetryingWorkClient implements AsyncWorkClient {
 
     @Override
     public CompletableFuture<RequestResult> getAsync(int durationMs, long intendedStartNanos) {
+        recordRequest();
         return attempt(durationMs, intendedStartNanos, maxRetries);
     }
 
     private CompletableFuture<RequestResult> attempt(int durationMs, long start, int left) {
         attempts.incrementAndGet();
         return delegate.getAsync(durationMs, start).thenCompose(
-                result -> (left > 0 && isRetryable(result))
+                result -> (left > 0 && isRetryable(result) && budgetAllowsRetry())
                         ? CompletableFuture.runAsync(() -> { },
                             CompletableFuture.delayedExecutor(
                                     delayMillis.applyAsLong(maxRetries - left + 1),
@@ -66,6 +76,18 @@ public final class RetryingWorkClient implements AsyncWorkClient {
                             ).thenCompose(ignored -> attempt(durationMs, start, left - 1))
                         : CompletableFuture.completedFuture(result)
         );
+    }
+
+    /** Báo cho ngân sách biết có một request mới. */
+    private void recordRequest() {
+        if (budget != null) {
+            budget.onRequest();
+        }
+    }
+
+    /** Xin ngân sách một lượt gọi lại. Gọi hàm này là TIÊU tiền nếu trả về true. */
+    private boolean budgetAllowsRetry() {
+        return budget == null || budget.tryRetry();
     }
 
     private static boolean isRetryable(RequestResult result) {
