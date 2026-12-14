@@ -3,6 +3,7 @@ package com.benchmark.server.http;
 import com.benchmark.hbase.HBaseWriter;
 import com.benchmark.workload.CpuWorkload;
 import com.benchmark.workload.HBaseWorkload;
+import com.benchmark.workload.TimedWorkload;
 import com.benchmark.workload.Workload;
 
 import java.io.IOException;
@@ -39,20 +40,18 @@ public final class ServerMain {
 
         String kind = System.getProperty("work.kind", "cpu");
         Workload workload = createWorkload(kind);
+        TimedWorkload timedWorkload = new TimedWorkload(workload, System::nanoTime);
 
-        HttpBenchmarkServer server = new HttpBenchmarkServer(port, workload, maxConcurrent);
+        HttpBenchmarkServer server = new HttpBenchmarkServer(port, timedWorkload, maxConcurrent, timedWorkload::prometheusText);
         server.start();
 
         // Chạy khi JVM nhận tín hiệu tắt (Ctrl+C, SIGTERM).
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             server.stop();
-
-            if (workload instanceof AutoCloseable) {
-                try  {
-                    ((AutoCloseable) workload).close();
-                } catch (Exception e) {
-                    throw new RuntimeException(e);
-                }
+            try  {
+                timedWorkload.close();
+            } catch (Exception e) {
+                throw new RuntimeException(e);
             }
         }));
         System.out.println("HTTP server listening on port " + server.getPort()
