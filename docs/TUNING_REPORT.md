@@ -417,6 +417,7 @@ Năm vòng, ba cấu hình xen kẽ trong cùng một vòng; mỗi lượt khở
   client) và ra khoảng 6 request đồng thời; con số đó sai cơ sở. Số đo trong server (mục 13.4.1) cho thấy riêng `run()`
   chỉ trung bình 0,20–0,34 ms, tức khoảng 1 request đồng thời trong workload. Thời gian đọc request và ghi phản hồi
   nằm ngoài `run()` mà ta chưa đo, nên chưa tính được số chỗ thật sự bị giữ.
+- GC không giải thích được dao động: tổng 137–262 ms trong 30 giây (dưới 1% thời gian).
 
 ### 13.4.1 Thời gian lời gọi HBase đo trong server
 
@@ -445,8 +446,37 @@ kẽ, 4.000 RPS; chỉ tính trong 30 giây đo sau 10 giây khởi động nón
   điểm, chưa chứng minh nhân quả. Ở `maxConcurrent=2` có 250–494 từ chối mỗi lần chậm hơn 10 ms, nên ở đó từ chối chủ
   yếu do giới hạn chỗ chứ không do đợt khựng.
 
-### 13.5 Điểm CPU của server chạm trần: 8.000 RPS
-- GC không giải thích được dao động: tổng 137–262 ms trong 30 giây (dưới 1% thời gian).
+### 13.4.2 Request chờ ở thread nào
+
+Một lượt riêng (4.000 RPS, `maxConcurrent=8`, ghi vào bảng mới `work_thr`, 10 giây khởi động nóng rồi 30 giây đo): lấy
+mẫu `/prometheus` mỗi 0,5 giây (59 mẫu) và đếm row theo cột `thr`. Số row (141.382) bằng `work_completed_total` của
+server (141.382), kể cả phần khởi động nóng; kết quả trong lượt đo: thành công 3.916/giây, lỗi 2,1%.
+
+**Số row theo thread** (pool có `maxConcurrent + 1` = 9 thread):
+
+| Thread | `http-worker-1` | `-2` | `-3` | `-4` | `-5` | `-6` | `-7` | `-8` | `-9` |
+|---|---|---|---|---|---|---|---|---|---|
+| Số row | 15.677 | 15.674 | 15.711 | 15.713 | 15.706 | 15.767 | 15.739 | 15.678 | 15.717 |
+
+Cả chín thread chia việc gần đều (chênh nhau khoảng 0,6%), kể cả thread thứ chín; không có thread nào bị kẹt hay quá
+tải. Lệnh ghi là đồng bộ, nên request chờ HBase ngay trong thread `http-worker` đang xử lý nó.
+
+**Trạng thái thread trong lúc đo** (trung bình trên 59 mẫu; lớn nhất ghi trong ngoặc):
+
+| RUNNABLE | WAITING | TIMED_WAITING | BLOCKED | `pool_active_threads` | `work_in_flight` |
+|---|---|---|---|---|---|
+| 1,41 (4) | 7,46 (8) | 0 (0) | 0,14 (4) | 3,51 (9) | 2,37 (8) |
+
+- Thread rảnh của pool cũng ở trạng thái WAITING (chờ việc trong hàng đợi), nên số WAITING không tự nó cho biết bao
+  nhiêu thread đang chờ HBase. Suy luận: trung bình 3,51 thread đang chạy việc, trong đó có chính request `/prometheus`
+  đang lấy mẫu (một thread RUNNABLE), còn lại khoảng 2,5 thread của `/work`, khớp với `work_in_flight` trung bình
+  2,37. Trừ thread lấy mẫu ra thì chỉ khoảng 0,4 thread RUNNABLE, nên trong khoảng 2,4 request đang xử lý, khoảng 2
+  đang chờ chứ không dùng CPU. Đây là suy luận từ các giả định trên, chưa chứng minh bằng thread dump (image chỉ có
+  JRE, không có `jstack`).
+- Thời gian một request giữ chỗ ước khoảng 2,37 ÷ 3.916 ≈ 0,6 ms (định luật Little), trong khi `run()` trung bình
+  0,20–0,34 ms ở mục 13.4.1 (đo ở lượt khác): khoảng 0,3 ms nằm ngoài `run()` (đọc request, ghi phản hồi). Cũng là ước
+  lượng, chưa đo trực tiếp.
+- BLOCKED lớn nhất 4 thread cho thấy có lúc nhiều thread tranh một khóa; chưa biết khóa nào.
 
 ### 13.5 Điểm CPU của server chạm trần: 8.000 RPS
 
@@ -472,10 +502,11 @@ thành công/giây quan sát được ở đây khoảng 3.900–5.000, đo bằ
 **Chưa chứng minh:**
 - Nguyên nhân gốc của đuôi chậm trong lời gọi HBase (mục 13.4.1 chỉ cho thấy nó tồn tại, phụ thuộc cấu hình, và đi
   cùng số từ chối ở `maxConcurrent=8`; chưa biết do CPU, GC, flush hay WAL của HBase).
-- Thời gian request giữ chỗ ngoài `run()` (đọc request, ghi phản hồi), nên chưa tính được số chỗ thật sự cần.
+- Thời gian request giữ chỗ ngoài `run()` (đọc request, ghi phản hồi): mục 13.4.2 mới chỉ ước lượng khoảng 0,3 ms
+  bằng định luật Little, chưa đo trực tiếp; và việc "khoảng 2 trong 2,4 request đang chờ" cần thread dump để chứng minh.
+- Khóa nào làm thread BLOCKED (tới 4 thread cùng lúc trong 13.4.2).
 - Nguyên nhân những đợt "khựng" làm p99 lên 10–47 ms ở `maxConcurrent=32`, và một lần dao động lớn không lặp lại
   (một vòng ở 4.000 RPS chỉ đạt 2.557 thành công/giây trong đợt đo trước, không xuất hiện trong 15 lượt sau).
-- Việc request chờ ở thread nào: cột `thr` đã ghi tên thread (`http-worker-N`) nhưng chưa phân tích theo thread.
 - Tác dụng của muối khi chỉ có một region server.
 
 ### 13.7 Giới hạn của phép đo
