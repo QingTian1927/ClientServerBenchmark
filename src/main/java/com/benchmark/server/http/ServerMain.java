@@ -1,6 +1,9 @@
 package com.benchmark.server.http;
 
+import com.benchmark.hbase.HBaseWriter;
 import com.benchmark.workload.CpuWorkload;
+import com.benchmark.workload.HBaseWorkload;
+import com.benchmark.workload.Workload;
 
 import java.io.IOException;
 
@@ -33,11 +36,42 @@ public final class ServerMain {
 
         // -Dwork.maxConcurrent=N để thử các giá trị khác khi tuning.
         int maxConcurrent = Integer.getInteger("work.maxConcurrent", DEFAULT_MAX_CONCURRENT);
-        HttpBenchmarkServer server = new HttpBenchmarkServer(port, new CpuWorkload(), maxConcurrent);
+
+        String kind = System.getProperty("work.kind", "cpu");
+        Workload workload = createWorkload(kind);
+
+        HttpBenchmarkServer server = new HttpBenchmarkServer(port, workload, maxConcurrent);
         server.start();
+
         // Chạy khi JVM nhận tín hiệu tắt (Ctrl+C, SIGTERM).
-        Runtime.getRuntime().addShutdownHook(new Thread(server::stop));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            server.stop();
+
+            if (workload instanceof AutoCloseable) {
+                try  {
+                    ((AutoCloseable) workload).close();
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }
+        }));
         System.out.println("HTTP server listening on port " + server.getPort()
                 + ", work.maxConcurrent=" + maxConcurrent);
+    }
+
+    private static Workload createWorkload(String kind) throws IOException {
+        return switch (kind) {
+            case "cpu" -> new CpuWorkload();
+            case "hbase" -> {
+                String master = System.getProperty("hbase.master", "hbase");
+                String table = System.getProperty("hbase.table", "work");
+                int buckets = Integer.getInteger("hbase.buckets", 4);
+                int payload = Integer.getInteger("hbase.payload", 256);
+
+                HBaseWriter writer = HBaseWriter.connect(master, table, buckets);
+                yield new HBaseWorkload(writer, payload, System::currentTimeMillis);
+            }
+            default -> throw new IllegalArgumentException("work.kind must be cpu or hbase: " + kind);
+        };
     }
 }
