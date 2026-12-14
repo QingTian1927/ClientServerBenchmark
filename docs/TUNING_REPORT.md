@@ -555,3 +555,64 @@ HBASE_HOME=$HOME/hbase/hbase-2.6.7 ./scripts/run-hbase.sh     # HBase: 2 CPU, 3 
 ./scripts/hbase-write.sh 5000 1 4                              # ghi thẳng, đo độ trễ put
 ./scripts/hbase-sweep.sh "2 8 32" "4000" 5                     # qua HTTP, xen kẽ maxConcurrent
 ```
+
+## 14. Đưa 1.000 RPS thành công: nhiều bản server sau một proxy L7
+
+Workload là `/work` đốt CPU 5 ms (bản gốc, không phải HBase). Mỗi bản server giữ đúng giới hạn 1 CPU, 3 GB;
+`maxConcurrent=2`.
+
+### 14.1 Các hướng
+
+| Hướng | Nâng được trần không | Ghi chú |
+|---|---|---|
+| Thêm CPU cho một server | có, gần theo số lõi | đổi giới hạn 1 CPU của đề bài |
+| Giảm CPU mỗi request | có | đổi công việc được giả lập |
+| Đổi cách chia việc (thread, event loop) | không | 5 ms CPU vẫn là 5 ms CPU; chỉ ảnh hưởng độ trễ |
+| Nhiều bản 1 CPU sau bộ cân bằng tải | có | **chọn hướng này** vì giữ nguyên giới hạn mỗi server |
+
+### 14.2 Tính tài nguyên
+
+Một bản cho khoảng 190 request thành công/giây (số đo, mục 2 và bảng dưới). 1.000 / 190 ≈ 5,3, nên cần ít nhất 6
+bản. Máy ảo k3s có 10 CPU và khoảng 7,7 GiB. Mỗi Pod xin `cpu: 1` và `memory: 512Mi` (giới hạn vẫn 3Gi): với
+`requests` memory 3Gi như trước thì chỉ xếp được 2 Pod.
+
+### 14.3 Cách đo
+
+`./scripts/k8s-scale.sh "<số bản>" 1000 <vòng> "svc traefik"`: client chạy trong một Pod, khởi động nóng 15 giây,
+đo 30 giây. `svc` gọi thẳng Service (kube-proxy, chia theo kết nối, L4). `traefik` đi qua Ingress
+`k8s/ingress.yaml` (Traefik có sẵn trong k3s, chia theo request, L7).
+
+### 14.4 Kết quả ở 1.000 RPS
+
+Một bản (3 vòng, qua Service): 190–192 thành công/giây, khoảng 81% bị từ chối.
+
+Sáu và tám bản, trung bình 5 vòng, hai đường đo xen kẽ (trong ngoặc là thấp nhất – cao nhất):
+
+| | 6 bản, L4 | 6 bản, L7 | 8 bản, L4 | 8 bản, L7 |
+|---|---|---|---|---|
+| Thành công/giây | 848 (835–866) | 997 (994–998) | 892 (870–917) | 998 (997–999) |
+| Lỗi (503) | 15,2% | 0,32% (0,2–0,6) | 10,8% | 0,20% (0,1–0,3) |
+| p95 của request thành công | 8,3 ms | 10,5 ms | 9,0 ms | 10,5 ms |
+| p99 | 15,8 ms | 15,5 ms | 15,5 ms | 16,5 ms |
+| Request mỗi Pod trong 30 giây (ít nhất – nhiều nhất, TB) | 2.993 – 7.511 | 5.000 – 5.000 | 1.529 – 6.321 | 3.750 – 3.750 |
+| CPU của node (tổng 1.000%) | 462% | 564% | 497% | 558% |
+| CPU của Traefik (100% = 1 lõi) | – | 21% | – | 22% |
+
+- **Nguyên nhân L4 không đạt là chia tải lệch, không phải thiếu CPU.** kube-proxy chọn Pod một lần cho mỗi kết nối,
+  mà client dùng lại kết nối cho nhiều request. Ở một lượt đo trước đó với 8 bản, có Pod không nhận request nào.
+  Thêm từ 6 lên 8 bản chỉ giảm lỗi từ 15% xuống 11%.
+- **L7 chia đều tuyệt đối** và đưa thành công lên 997–998/giây.
+- Giá của L7: thêm một chặng (p95 cao hơn khoảng 1,5–2 ms; p95 ở L4 chỉ tính trên phần thành công nên không so
+  hoàn toàn ngang nhau) và khoảng 0,2 lõi cho Traefik. Traefik không bị giới hạn CPU, nên đây là tài nguyên nằm
+  ngoài giới hạn 1 CPU của các bản server.
+- p95 ở cả bốn ô thấp hơn nhiều so với mục tiêu 200 ms.
+
+### 14.5 Phần chưa đạt và giới hạn
+
+- **Chưa phải mọi request đều thành công:** còn 0,2–0,3% bị từ chối. Giải thích hợp lý là request đến dồn cục trong
+  khoảnh khắc ngắn, vượt 2 chỗ của một Pod (`maxConcurrent=2`), và server từ chối ngay thay vì xếp hàng. Chưa được
+  chứng minh bằng số đo. Hai hướng thử tiếp: tăng số bản, hoặc cho chờ trong một hàng đợi có giới hạn.
+- Mỗi lượt đo 30 giây; chưa đo tải kéo dài.
+- Client, server và Traefik cùng chạy trên một máy, trong một node k3s. Chưa thử nhiều node.
+- Các số đo ở đây là đường đi trong cluster, không so trực tiếp với số đo qua Docker ở các mục trước, trừ mốc một
+  bản (khoảng 190/giây, khớp).
