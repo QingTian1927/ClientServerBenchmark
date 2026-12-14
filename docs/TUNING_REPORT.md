@@ -338,3 +338,125 @@ Kết quả ghi vào `results/benchmark.csv` và `results/server.csv` (không đ
 ```bash
 docker exec benchmark-server cat /sys/fs/cgroup/cpu.stat
 ```
+
+## 13. Đổi workload `/work` sang HBase
+
+Thay việc đốt CPU 5 ms bằng việc ghi một row vào HBase cho mỗi request (`-Dwork.kind=hbase`). Request giờ chủ yếu chờ
+I/O, nên câu hỏi là các con số chọn cho việc đốt CPU (nhất là `work.maxConcurrent`) còn đúng không. Mọi con số dưới đây
+là kết quả chạy thật trên máy này; log gốc ở `results/hbase/` (thư mục không đưa lên git).
+
+### 13.1 Hệ thống và dữ liệu ghi
+
+| Thành phần | Cấu hình |
+|---|---|
+| Server | container riêng, `--cpus=1`, `--memory=3g`, `work.kind=hbase`, pool có `work.maxConcurrent + 1` thread |
+| HBase 2.6.7 | container riêng `--cpus=2`, `--memory=3g`, heap 1 GB, chế độ standalone (master, region server, ZooKeeper trong một JVM), dữ liệu trên đĩa cục bộ của container (không phải HDFS) |
+| Client sinh tải | chạy trên máy chủ, vào server qua cổng mở ra máy (`127.0.0.1:18080`) |
+| Mạng | server và HBase cùng mạng Docker `bench-net`; server nói thẳng với master qua cổng 16000 |
+
+HBase không nằm trong giới hạn 1 CPU của server. `hbase.unsafe.stream.capability.enforce=false` là bắt buộc để chạy trên
+đĩa cục bộ và làm WAL bền yếu hơn một cụm thật (mất điện đột ngột có thể mất dữ liệu đã xác nhận); phép đo này không
+nói gì về độ bền.
+
+**Mỗi request ghi gì:** đúng 1 row, family `m`, bốn cột: `rid` (mã request, số tăng dần từ 0), `ts` (mili-giây epoch lúc
+ghi), `thr` (tên thread xử lý, ví dụ `http-worker-2`), `data` (256 byte cố định). Kích thước mỗi row ước khoảng 300 byte;
+mình chưa đo kích thước thật trong HBase.
+
+**Row key:** `<bucket>-<epochMillis 13 chữ số>-<rid 9 chữ số>`, ví dụ `2-1796871600123-000000042`, với
+`bucket = rid % 4`.
+- Số đệm 0 cố định độ rộng, vì HBase sắp row theo byte (`req-10` đứng trước `req-2`). Đã tự kiểm trên shell.
+- Phần `rid` bảo đảm khoá duy nhất khi hai request cùng một mili-giây (trùng khoá thì ghi đè nhau).
+- Khoá bắt đầu bằng thời gian cho phép quét theo khoảng, nhưng khoá chỉ tăng dần dồn mọi lần ghi vào region cuối
+  (hotspot). Tiền tố bucket rải ghi ra 4 dải; đổi lại, đọc một khoảng thời gian phải quét 4 lần rồi gộp. Bảng được chia
+  sẵn 4 region (`SPLITS => ['1','2','3']`).
+- Cụm của ta chỉ có **một** region server, nên tác dụng của muối **chưa được chứng minh bằng số đo** ở đây.
+
+### 13.2 Ghi thẳng vào HBase, chưa qua HTTP
+
+`./scripts/hbase-write.sh 5000 1 4`: client trong container cùng mạng, 1 thread, 5.000 lần ghi sau 200 lần khởi động.
+
+| Chỉ số | Giá trị |
+|---|---|
+| Lỗi | 0 |
+| Tốc độ | 3.845,6 row/giây |
+| Độ trễ `put` p50 / p95 / p99 / max | 0,22 / 0,48 / 0,77 / 5,14 ms |
+
+Đây là một lần chạy, một thread; dùng làm mốc cho độ trễ một lệnh ghi (khoảng 0,2–0,5 ms), không phải trần của HBase.
+
+### 13.3 Đo qua HTTP với `maxConcurrent=2`
+
+Mỗi lượt: server khởi động lại, 10 giây khởi động nóng, 30 giây đo, ba vòng (`./scripts/hbase-sweep.sh`).
+
+| Tải (RPS) | Thành công/giây | Tỷ lệ lỗi | CPU server (100% = 1 CPU) | CPU HBase (200% = 2 CPU) | p95 thành công |
+|---|---|---|---|---|---|
+| 500 | 497,4–499,1 | 0,2–0,5% | 9–10% | 5–7% | 2,1–2,6 ms |
+| 1.000 | 992,6–994,6 | 0,5–0,7% | 11–12% | 10–11% | 1,8–2,3 ms |
+| 2.000 | 1.932–1.981 | 0,9–3,4% | 19–24% | 15–21% | 1,6–2,1 ms |
+| 4.000 | 3.682–3.895 | 2,6–7,9% | 41–43% | 39–45% | 1,8–2,2 ms |
+
+Ở 1.000 RPS vẫn có khoảng 0,5–0,7% request không thành công. Một lượt kiểm tra riêng ở 4.000 RPS (không khởi động
+nóng) cho thấy server từ chối 11.336 request (`work_rejected_total`) khi client báo 11.337 lỗi: các lỗi này là 503 do
+hết chỗ, không phải HBase lỗi. Lượt nguội đó thất bại tới 28,3%, nhiều hơn hẳn trạng thái ổn định, nên giai đoạn khởi
+động nóng ảnh hưởng lớn và các lượt chính thức đều có 10 giây khởi động nóng.
+
+### 13.4 Cỡ pool: `maxConcurrent` 2, 8 và 32 ở 4.000 RPS
+
+Năm vòng, ba cấu hình xen kẽ trong cùng một vòng; mỗi lượt khởi động lại server.
+
+| `maxConcurrent` | Thành công/giây (5 vòng) | Trung bình | Tỷ lệ lỗi | Request server từ chối | CPU server | p99 thành công |
+|---|---|---|---|---|---|---|
+| 2 | 3.527 · 3.731 · 3.774 · 3.745 · 3.887 | 3.733 | 2,8–11,8% | 3.392–14.188 | 41–47% | 2,2–3,2 ms |
+| 8 | 3.953 · 3.844 · 3.970 · 3.960 · 3.879 | 3.921 | 0,7–3,9% | 893–4.678 | 41–47% | 2,4–8,5 ms |
+| 32 | 3.959 · 3.979 · 3.834 · 3.917 · 3.855 | 3.909 | 0,5–3,6% | 626–4.347 | 42–52% | 10,8–47,5 ms |
+
+- `maxConcurrent=2` kém hơn rõ rệt (trung bình 3.733, lỗi trung bình khoảng 6,7%).
+- 8 và 32 cho cùng thông lượng trong phạm vi dao động giữa các vòng (3.921 và 3.909). 32 chỉ làm đuôi độ trễ xấu
+  hơn (p99 tới 47,5 ms) và có timeout ở hai vòng (995 và 74 request), nên không có lý do dùng 32.
+- Cách tính nhanh bằng định luật Little: số request đang xử lý trung bình = RPS × thời gian mỗi request ≈ 4.000 × 1,5 ms
+  ≈ 6. Giới hạn 2 nhỏ hơn mức trung bình nên từ chối nhiều; giới hạn 8 chỉ hơn mức trung bình một chút nên vẫn còn
+  khoảng 2% từ chối khi request đến dồn cục. Đây là cách chọn khác hẳn với việc đốt CPU, nơi thêm chỗ không giúp gì vì
+  CPU đã đầy.
+- GC không giải thích được dao động: tổng 137–262 ms trong 30 giây (dưới 1% thời gian).
+
+### 13.5 Điểm CPU của server chạm trần: 8.000 RPS
+
+| `maxConcurrent` | Thành công/giây (2 vòng) | Tỷ lệ lỗi | CPU server | CPU HBase | p95 thành công |
+|---|---|---|---|---|---|
+| 8 | 4.588 · 5.037 | 42,0% · 36,6% | 98% · 106% | 77% · 88% | 30,2 · 23,5 ms |
+| 32 | 4.488 · 3.875 | 40,1% · 45,0% | 92% · 87% | 67% · 63% | 1.043 · 1.057 ms |
+
+Ở mức tải này CPU của server (1 CPU) chạm khoảng 90–100% trong khi HBase còn dư (dưới 90% của 2 CPU). Thêm chỗ
+(`maxConcurrent=32`) không nâng được thông lượng mà làm p95 vọt lên khoảng 1 giây vì request xếp hàng chờ CPU. Trần
+thành công/giây quan sát được ở đây khoảng 3.900–5.000, đo bằng hai vòng mỗi ô nên chỉ là khoảng ước lượng.
+
+### 13.6 Kết luận có bằng chứng, và phần chưa chứng minh
+
+**Có bằng chứng:**
+1. Đến 4.000 RPS, không CPU nào cạn (server khoảng 41–52% của 1 CPU, HBase khoảng 38–50% của 2 CPU). Phần request
+   thất bại là do giới hạn concurrency, đã khớp với bộ đếm từ chối của server. (Một lượt `maxConcurrent=32`, vòng 5,
+   đạt 75% CPU HBase; chưa giải thích được.)
+2. `maxConcurrent=2`, chọn cho việc đốt CPU, quá nhỏ cho việc chờ I/O; 8 giảm lỗi trung bình từ khoảng 6,7% xuống
+   khoảng 2%; 32 không giúp thêm.
+3. Ở khoảng 8.000 RPS, CPU của server (1 CPU) là giới hạn.
+
+**Chưa chứng minh:**
+- Độ trễ lời gọi HBase đo ở phía server (cần một lớp bọc đo thời gian `run()` của workload, chưa làm).
+- Nguyên nhân những đợt "khựng" làm p99 lên 10–47 ms ở `maxConcurrent=32`, và một lần dao động lớn không lặp lại
+  (một vòng ở 4.000 RPS chỉ đạt 2.557 thành công/giây trong đợt đo trước, không xuất hiện trong 15 lượt sau).
+- Việc request chờ ở thread nào: cột `thr` đã ghi tên thread (`http-worker-N`) nhưng chưa phân tích theo thread.
+- Tác dụng của muối khi chỉ có một region server.
+
+### 13.7 Giới hạn của phép đo
+
+- Client sinh tải chạy trên máy chủ và vào server qua cổng mở ra máy, nên độ trễ có cộng thêm đường đi này; máy chủ
+  còn chạy việc khác (tải trung bình 1 phút trong lúc đo từ khoảng 4 đến 8).
+- Ba đến năm vòng mỗi ô, hai vòng ở 8.000 RPS: đủ để thấy xu hướng, chưa đủ cho khoảng tin cậy chặt.
+- HBase standalone trên đĩa cục bộ, không phải cụm thật; không đo độ bền, đọc hay compaction.
+
+### 13.8 Cách chạy lại phần HBase
+
+```bash
+HBASE_HOME=$HOME/hbase/hbase-2.6.7 ./scripts/run-hbase.sh     # HBase: 2 CPU, 3 GB, heap 1 GB
+./scripts/hbase-write.sh 5000 1 4                              # ghi thẳng, đo độ trễ put
+./scripts/hbase-sweep.sh "2 8 32" "4000" 5                     # qua HTTP, xen kẽ maxConcurrent
+```
