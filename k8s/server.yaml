@@ -5,7 +5,7 @@ kind: Deployment
 metadata:
   name: benchmark-server
 spec:
-  replicas: 1            # bước 1: mấy bản server?
+  replicas: 6            # bước 1: mấy bản server?
   selector:
     matchLabels:
       app: benchmark-server
@@ -24,7 +24,7 @@ spec:
           resources:
             requests:
               cpu: "1"
-              memory: 3Gi
+              memory: 512Mi
             limits:
               cpu: "1"                      # bước 3: giới hạn CPU
               memory: 3Gi                   # bước 3: giới hạn bộ nhớ

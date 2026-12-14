@@ -1,0 +1,18 @@
+# Bảo Traefik (proxy L7 có sẵn trong k3s) chuyển request HTTP tới các bản server.
+# Điền các chỗ ___ rồi chạy: kubectl apply -f k8s/ingress.yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: benchmark-server
+spec:
+  ingressClassName: traefik        # proxy nào xử lý? xem: kubectl get ingressclass
+  rules:
+    - http:
+        paths:
+          - path: /            # mọi đường dẫn bắt đầu bằng /
+            pathType: Prefix
+            backend:
+              service:
+                name: benchmark-server      # tên Service trong k8s/server.yaml
+                port:
+                  number: 80  # cổng của Service (không phải cổng của container)
