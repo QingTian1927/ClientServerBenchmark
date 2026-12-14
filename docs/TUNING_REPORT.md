@@ -478,6 +478,37 @@ tải. Lệnh ghi là đồng bộ, nên request chờ HBase ngay trong thread `
   lượng, chưa đo trực tiếp.
 - BLOCKED lớn nhất 4 thread cho thấy có lúc nhiều thread tranh một khóa; chưa biết khóa nào.
 
+### 13.4.3 Đuôi chậm của lời gọi ghi: các giả thuyết đã kiểm
+
+Số liệu lấy theo đoạn đo của từng lượt: histogram của server, `/jmx` của HBase (cổng 16010) và `cpu.stat` của cgroup.
+
+| Giả thuyết | Cách kiểm | Kết quả |
+|---|---|---|
+| HBase chặn ghi vì MemStore đầy | `blockedRequestCount`, `updatesBlockedTime` (cộng dồn) | 0 và 0: bị loại |
+| Có lệnh ghi chậm quá 1 giây trong HBase | `slowPutCount`, `slowAppendCount` | 0 và 0 |
+| GC của HBase làm đứng hình | số lần và thời gian GC theo lượt, so với số lần ghi chậm hơn 10 ms | không thấy bằng chứng (r = −0,25, 10 lượt). Không loại hẳn: số của JMX không bằng thời gian đứng hình (một lượt có 478 lần GC, 9.598 ms mà độ trễ vẫn bình thường) |
+| Cuộn WAL | `rollRequest` theo lượt | đúng 2 lần mỗi lượt, không biến thiên nên không đánh giá được |
+| Server bị cgroup chặn CPU (CFS quota) | `cpu.stat`, rồi A/B có và không ghim lõi | tương quan rất cao nhưng bỏ chặn không bớt đuôi chậm: không phải nguyên nhân chính |
+
+Ở `maxConcurrent=8` (5 lượt), thời gian bị chặn CPU đi rất sát số lần ghi chậm hơn 10 ms (r = 0,96), ở
+`maxConcurrent=2` thì không (r = 0,26). Để kiểm nhân quả, chạy A/B xen kẽ, 5 vòng, `maxConcurrent=8`, 4.000 RPS
+(`./scripts/hbase-sweep.sh "8" "4000" 5 "- 0"`); trung bình 5 vòng:
+
+| | `--cpus=1` | `--cpus=1 --cpuset-cpus=0` |
+|---|---|---|
+| Thời gian bị chặn CPU trong 30 giây | 186 ms | 0 ms |
+| Thành công/giây | 3.907 | 3.924 |
+| Số lần ghi chậm hơn 2 ms | 395 | 744 |
+| Số lần ghi chậm hơn 10 ms | 79 | 89 |
+| Số lần ghi chậm hơn 50 ms | 1,6 | 4,6 |
+| Request bị từ chối | 2.789 (1.640–4.067) | 2.221 (709–3.486) |
+| Thời gian ghi trung bình | 0,247 ms | 0,242 ms |
+
+Ghim lõi xoá hết việc bị chặn nhưng đuôi chậm vẫn còn, nên tương quan 0,96 không phải quan hệ nhân quả đủ để giải
+thích đuôi chậm. Phép thử này **không** phân biệt được "server thiếu CPU" (ghim một lõi thì các thread vẫn xếp hàng chờ
+CPU) với "chậm ở phía HBase hoặc mạng". Phép thử tiếp theo có thể làm là cho server 2 CPU, chỉ để chẩn đoán. Nguyên
+nhân gốc: chưa biết.
+
 ### 13.5 Điểm CPU của server chạm trần: 8.000 RPS
 
 | `maxConcurrent` | Thành công/giây (2 vòng) | Tỷ lệ lỗi | CPU server | CPU HBase | p95 thành công |
@@ -500,8 +531,9 @@ thành công/giây quan sát được ở đây khoảng 3.900–5.000, đo bằ
 3. Ở khoảng 8.000 RPS, CPU của server (1 CPU) là giới hạn.
 
 **Chưa chứng minh:**
-- Nguyên nhân gốc của đuôi chậm trong lời gọi HBase (mục 13.4.1 chỉ cho thấy nó tồn tại, phụ thuộc cấu hình, và đi
-  cùng số từ chối ở `maxConcurrent=8`; chưa biết do CPU, GC, flush hay WAL của HBase).
+- Nguyên nhân gốc của đuôi chậm trong lời gọi HBase (mục 13.4.3: đã loại việc chặn ghi do MemStore, chưa thấy bằng
+  chứng cho GC của HBase, việc cgroup chặn CPU không phải nguyên nhân chính; cuộn WAL, CPU của server và mạng chưa
+  kiểm được).
 - Thời gian request giữ chỗ ngoài `run()` (đọc request, ghi phản hồi): mục 13.4.2 mới chỉ ước lượng khoảng 0,3 ms
   bằng định luật Little, chưa đo trực tiếp; và việc "khoảng 2 trong 2,4 request đang chờ" cần thread dump để chứng minh.
 - Khóa nào làm thread BLOCKED (tới 4 thread cùng lúc trong 13.4.2).
