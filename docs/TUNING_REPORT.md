@@ -650,5 +650,21 @@ trên. Trung bình ba vòng:
 - **Backoff không giảm tải và không tăng thành công** khi quá tải kéo dài: request mới vẫn đến đều 1.000/giây và mỗi
   request vẫn gọi gần đủ 4 lần, chỉ là muộn hơn.
 - **Độ trễ tệ hơn hẳn:** p95 527 ms, vượt mục tiêu 200 ms, vì độ trễ gồm cả thời gian chờ.
-- Muốn giảm tải trong tình huống này phải giảm số lần gọi lại, ví dụ giới hạn tỉ lệ retry trên toàn client (retry
-  budget) hoặc ngắt mạch (circuit breaker). Chưa thử.
+- Muốn giảm tải trong tình huống này phải giảm số lần gọi lại: giới hạn tỉ lệ retry trên toàn client (mục 15.2)
+  hoặc ngắt mạch (circuit breaker, chưa thử).
+
+### 15.2 Retry budget
+
+`-Dclient.retryBudgetPercent=10`: mỗi request mới bỏ 10 xu vào ngân sách chung, mỗi lần gọi lại tốn 100 xu, tích tối
+đa cho 100 lần. Gọi lại ngay, không backoff, để chỉ khác nhau ở ngân sách. Ba vòng, ba kiểu xen kẽ
+(`./scripts/retry-storm.sh "0 3 3:0:10" 1000 3`), trung bình:
+
+| | Không retry | Retry không giới hạn | Retry với budget 10% |
+|---|---|---|---|
+| Lượt server nhận mỗi giây | 1.000 | 3.742 | 1.100 |
+| Request thành công mỗi giây | 189 | 170 | 186 |
+| p95 của request thành công | 52 ms | 63 ms | 53 ms |
+
+- Budget chặn tải ở đúng 1.100 lượt/giây (thêm 10%), và thành công gần bằng khi không retry.
+- Budget **không làm tăng** thành công khi quá tải kéo dài; tác dụng của nó là giới hạn thiệt hại. Chưa đo trường
+  hợp lỗi thoáng qua, nơi retry mới có thể cứu được request.
