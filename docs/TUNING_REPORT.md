@@ -412,10 +412,40 @@ Năm vòng, ba cấu hình xen kẽ trong cùng một vòng; mỗi lượt khở
 - `maxConcurrent=2` kém hơn rõ rệt (trung bình 3.733, lỗi trung bình khoảng 6,7%).
 - 8 và 32 cho cùng thông lượng trong phạm vi dao động giữa các vòng (3.921 và 3.909). 32 chỉ làm đuôi độ trễ xấu
   hơn (p99 tới 47,5 ms) và có timeout ở hai vòng (995 và 74 request), nên không có lý do dùng 32.
-- Cách tính nhanh bằng định luật Little: số request đang xử lý trung bình = RPS × thời gian mỗi request ≈ 4.000 × 1,5 ms
-  ≈ 6. Giới hạn 2 nhỏ hơn mức trung bình nên từ chối nhiều; giới hạn 8 chỉ hơn mức trung bình một chút nên vẫn còn
-  khoảng 2% từ chối khi request đến dồn cục. Đây là cách chọn khác hẳn với việc đốt CPU, nơi thêm chỗ không giúp gì vì
-  CPU đã đầy.
+- Định luật Little (số request đang xử lý trung bình = RPS × thời gian mỗi request) chỉ đúng khi dùng thời gian mà
+  request thật sự giữ chỗ. Bản nháp đầu của mục này dùng độ trễ p50 phía client (1,5 ms, gồm cả mạng và xếp hàng của
+  client) và ra khoảng 6 request đồng thời; con số đó sai cơ sở. Số đo trong server (mục 13.4.1) cho thấy riêng `run()`
+  chỉ trung bình 0,20–0,34 ms, tức khoảng 1 request đồng thời trong workload. Thời gian đọc request và ghi phản hồi
+  nằm ngoài `run()` mà ta chưa đo, nên chưa tính được số chỗ thật sự bị giữ.
+
+### 13.4.1 Thời gian lời gọi HBase đo trong server
+
+`TimedWorkload` bọc workload và xuất histogram `workload_duration_seconds` ở `/prometheus`. Năm vòng, hai cấu hình xen
+kẽ, 4.000 RPS; chỉ tính trong 30 giây đo sau 10 giây khởi động nóng (`./scripts/hbase-sweep.sh "2 8" "4000" 5`).
+
+| | `maxConcurrent=2` | `maxConcurrent=8` |
+|---|---|---|
+| Số lần ghi trong 30 giây | 106.783–116.747 | 114.173–118.904 |
+| Trung bình mỗi lần ghi (trong server) | 0,20–0,28 ms | 0,23–0,34 ms |
+| Số lần ghi chậm hơn 2 ms | 118–408 | 224–956 |
+| Số lần ghi chậm hơn 10 ms | 8–50 | 63–194 |
+| Số lần ghi chậm hơn 50 ms | 0–6 | 0–39 |
+| Thành công/giây (trung bình) | 3.559–3.892 (3.683) | 3.805–3.963 (3.862) |
+| Tỷ lệ lỗi (trung bình) | 2,7–11,0% (7,9%) | 0,9–4,9% (3,5%) |
+| Request server từ chối | 3.253–13.340 | 1.096–5.827 |
+
+- Chi phí trung bình của một lệnh ghi nhỏ (0,20–0,34 ms), khớp với p50 = 0,22 ms đo trực tiếp ở mục 13.2: bottleneck
+  không phải thời gian trung bình của lời gọi HBase.
+- Đuôi chậm vẫn có sau khi khởi động nóng, nên không chỉ là các lần ghi đầu tiên. Số lần chậm hơn 50 ms thay đổi mạnh
+  giữa các vòng (0–39 ở `maxConcurrent=8`) và phụ thuộc cấu hình, không phải một con số cố định.
+- `maxConcurrent=8` có nhiều lần chậm hơn và trung bình cao hơn `maxConcurrent=2`: nhiều lệnh ghi đồng thời tranh
+  nhau tài nguyên (CPU của server hoặc của HBase); nguyên nhân cụ thể chưa xác định.
+- Ở `maxConcurrent=8`, số request bị từ chối đi cùng số lần ghi chậm hơn 10 ms qua năm vòng (63 lần chậm: 1.096 từ
+  chối; 91: 4.242; 116: 5.401; 138: 4.062; 194: 5.827), khoảng 17–47 từ chối mỗi lần chậm. Đây là tương quan trên năm
+  điểm, chưa chứng minh nhân quả. Ở `maxConcurrent=2` có 250–494 từ chối mỗi lần chậm hơn 10 ms, nên ở đó từ chối chủ
+  yếu do giới hạn chỗ chứ không do đợt khựng.
+
+### 13.5 Điểm CPU của server chạm trần: 8.000 RPS
 - GC không giải thích được dao động: tổng 137–262 ms trong 30 giây (dưới 1% thời gian).
 
 ### 13.5 Điểm CPU của server chạm trần: 8.000 RPS
@@ -440,7 +470,9 @@ thành công/giây quan sát được ở đây khoảng 3.900–5.000, đo bằ
 3. Ở khoảng 8.000 RPS, CPU của server (1 CPU) là giới hạn.
 
 **Chưa chứng minh:**
-- Độ trễ lời gọi HBase đo ở phía server (cần một lớp bọc đo thời gian `run()` của workload, chưa làm).
+- Nguyên nhân gốc của đuôi chậm trong lời gọi HBase (mục 13.4.1 chỉ cho thấy nó tồn tại, phụ thuộc cấu hình, và đi
+  cùng số từ chối ở `maxConcurrent=8`; chưa biết do CPU, GC, flush hay WAL của HBase).
+- Thời gian request giữ chỗ ngoài `run()` (đọc request, ghi phản hồi), nên chưa tính được số chỗ thật sự cần.
 - Nguyên nhân những đợt "khựng" làm p99 lên 10–47 ms ở `maxConcurrent=32`, và một lần dao động lớn không lặp lại
   (một vòng ở 4.000 RPS chỉ đạt 2.557 thành công/giây trong đợt đo trước, không xuất hiện trong 15 lượt sau).
 - Việc request chờ ở thread nào: cột `thr` đã ghi tên thread (`http-worker-N`) nhưng chưa phân tích theo thread.
