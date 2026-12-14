@@ -2,6 +2,7 @@ package com.benchmark.report;
 
 import com.benchmark.client.Backoff;
 import com.benchmark.client.LoadGenerator;
+import com.benchmark.client.RetryBudget;
 import com.benchmark.client.RetryingWorkClient;
 
 import java.io.IOException;
@@ -16,6 +17,7 @@ import java.util.function.IntToLongFunction;
  * URL {@code http://...} gửi bằng HTTP, {@code grpc://host:port} gửi bằng gRPC.
  * {@code -Dclient.maxRetries=N} (mặc định 0) bật gọi lại khi 503, timeout hoặc lỗi kết nối.
  * {@code -Dclient.backoffMillis=B} (mặc định 0 = gọi lại ngay) chờ theo {@link Backoff}: trần B, 2B, 4B, ... tối đa 10B.
+ * {@code -Dclient.retryBudgetPercent=P} (mặc định -1 = không giới hạn) chỉ cho gọi lại tối đa P% số request.
  */
 public final class BenchmarkMain {
 
@@ -38,21 +40,24 @@ public final class BenchmarkMain {
                 : retryNumber -> Backoff.delayMillis(
                         retryNumber, backoffMillis, 10 * backoffMillis, ThreadLocalRandom.current().nextDouble());
 
+        int budgetPercent = Integer.getInteger("client.retryBudgetPercent", -1);
+        RetryBudget budget = budgetPercent < 0 ? null : new RetryBudget(budgetPercent, 100);
+
         Path csv = Clients.csvFile(url);
         System.out.printf("target=%d rps, %d s, maxInFlight=%d, %s%n", rps, seconds, maxInFlight, url);
         LoadGenerator.LoadResult result;
         long attempts;
         try (Clients.Opened client = Clients.open(url)) {
             // maxRetries = 0 vẫn bọc: mỗi request gọi đúng một lần, và đếm được số lần gọi.
-            RetryingWorkClient retrying = new RetryingWorkClient(client.client(), maxRetries, delay);
+            RetryingWorkClient retrying = new RetryingWorkClient(client.client(), maxRetries, delay, budget);
             result = new LoadGenerator(retrying)
                     .run(rps, Duration.ofSeconds(seconds), WORK_DURATION_MS, maxInFlight);
             attempts = retrying.attempts();
         }
         Summary summary = new Summary(result);
         System.out.print(summary.toText());
-        System.out.printf("maxRetries=%d backoffMillis=%d attempts=%d sent=%d dropped=%d%n",
-                maxRetries, backoffMillis, attempts, result.sent(), result.dropped());
+        System.out.printf("maxRetries=%d backoffMillis=%d retryBudgetPercent=%d attempts=%d sent=%d dropped=%d%n",
+                maxRetries, backoffMillis, budgetPercent, attempts, result.sent(), result.dropped());
         CsvReport.append(csv, CsvReport.row(rps, summary));
         System.out.println("đã ghi thêm vào " + csv);
     }
