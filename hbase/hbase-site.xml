@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
+<!--
+  HBase chạy kiểu standalone: một JVM chứa cả master, region server và ZooKeeper.
+  Dùng để học và đo, không phải cấu hình sản xuất.
+-->
+<configuration>
+  <!-- false = standalone, không cần cụm HDFS/ZooKeeper riêng. -->
+  <property>
+    <name>hbase.cluster.distributed</name>
+    <value>false</value>
+  </property>
+  <!-- Dữ liệu nằm trên đĩa cục bộ của container (được gắn volume /data). -->
+  <property>
+    <name>hbase.rootdir</name>
+    <value>file:///data/hbase</value>
+  </property>
+  <property>
+    <name>hbase.zookeeper.property.dataDir</name>
+    <value>/data/zookeeper</value>
+  </property>
+  <!--
+    Đĩa cục bộ không có hflush/hsync như HDFS, nên HBase từ chối chạy nếu không tắt kiểm tra này.
+    Hệ quả: WAL bền vững yếu hơn một cụm thật. Phải ghi điều này trong báo cáo.
+  -->
+  <property>
+    <name>hbase.unsafe.stream.capability.enforce</name>
+    <value>false</value>
+  </property>
+</configuration>
