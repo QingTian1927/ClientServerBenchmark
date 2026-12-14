@@ -616,3 +616,39 @@ Sáu và tám bản, trung bình 5 vòng, hai đường đo xen kẽ (trong ngo�
 - Client, server và Traefik cùng chạy trên một máy, trong một node k3s. Chưa thử nhiều node.
 - Các số đo ở đây là đường đi trong cluster, không so trực tiếp với số đo qua Docker ở các mục trước, trừ mốc một
   bản (khoảng 190/giây, khớp).
+
+## 15. Retry ngay lập tức khi server quá tải
+
+Câu hỏi: client gặp 503 mà gọi lại ngay thì chuyện gì xảy ra? Client `RetryingWorkClient` gọi lại khi 503, timeout
+hoặc lỗi kết nối; bật bằng `-Dclient.maxRetries=N`. Một server 1 CPU, `maxConcurrent=2`, 1.000 RPS, đo 30 giây, ba
+vòng xen kẽ, mỗi lượt một server mới (`./scripts/retry-storm.sh "0 3" 1000 3`). Trung bình ba vòng:
+
+| | Không retry | Tối đa 3 lần retry |
+|---|---|---|
+| Lượt server nhận mỗi giây | 1.000 | 3.740 |
+| Request thành công mỗi giây | 188 | 170 |
+| Lỗi cuối cùng phía client | 81,2% | 83,1% |
+| p95 của request thành công | 52,5 ms | 63,7 ms |
+
+- **Tải lên server nhân khoảng 3,7 lần** (nhiều nhất có thể là 4: một lần đầu và ba lần lại).
+- **Thành công không tăng mà giảm khoảng 10%** (cả ba vòng đều thấp hơn). Giải thích hợp lý là server tốn thêm CPU
+  để nhận và từ chối các lượt gọi lại; CPU không được đo trong phép thử này.
+- Kết luận chỉ cho trường hợp quá tải kéo dài. Phép thử chưa đo lỗi thoáng qua, nơi retry có thể có ích.
+
+### 15.1 Thêm backoff và jitter
+
+`-Dclient.backoffMillis=100`: trước lần thử lại thứ 1, 2, 3 chờ ngẫu nhiên trong 0–100, 0–200, 0–400 ms. Ba vòng,
+ba kiểu xen kẽ (`./scripts/retry-storm.sh "0 3 3:100" 1000 3`). Đây là một đợt đo mới nên số không trùng hẳn bảng
+trên. Trung bình ba vòng:
+
+| | Không retry | Retry ngay | Retry có backoff và jitter |
+|---|---|---|---|
+| Lượt server nhận mỗi giây | 1.000 | 3.740 | 3.709 |
+| Request thành công mỗi giây | 186 | 169 | 170 (165–175) |
+| p95 của request thành công (gồm cả thời gian chờ) | 53 ms | 64 ms | 527 ms |
+
+- **Backoff không giảm tải và không tăng thành công** khi quá tải kéo dài: request mới vẫn đến đều 1.000/giây và mỗi
+  request vẫn gọi gần đủ 4 lần, chỉ là muộn hơn.
+- **Độ trễ tệ hơn hẳn:** p95 527 ms, vượt mục tiêu 200 ms, vì độ trễ gồm cả thời gian chờ.
+- Muốn giảm tải trong tình huống này phải giảm số lần gọi lại, ví dụ giới hạn tỉ lệ retry trên toàn client (retry
+  budget) hoặc ngắt mạch (circuit breaker). Chưa thử.
