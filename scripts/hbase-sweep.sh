@@ -40,6 +40,16 @@ LOG="results/hbase/sweep-$(date +%Y%m%d-%H%M%S).log"
 trap 'docker rm -f "$SERVER" >/dev/null 2>&1 || true; kill $(jobs -p) 2>/dev/null || true' EXIT
 
 metric() { curl -s "http://127.0.0.1:$PORT/prometheus" | awk -v k="$1" '$1==k{print $2}'; }
+# Số liệu thời gian của workload (histogram) đọc từ /prometheus: đếm, tổng giây và số lần nhanh hơn từng ngưỡng.
+histogram() {
+    curl -s "http://127.0.0.1:$PORT/prometheus" | awk '
+        $1=="workload_duration_seconds_count"{c=$2}
+        $1=="workload_duration_seconds_sum"{s=$2}
+        $1=="workload_duration_seconds_bucket{le=\"0.002\"}"{b2=$2}
+        $1=="workload_duration_seconds_bucket{le=\"0.01\"}"{b10=$2}
+        $1=="workload_duration_seconds_bucket{le=\"0.05\"}"{b50=$2}
+        END{print c, s, b2, b10, b50}'
+}
 
 for round in $(seq 1 "$ROUNDS"); do
     for rate in $RATES; do
@@ -55,6 +65,7 @@ for round in $(seq 1 "$ROUNDS"); do
             rej0=$(metric work_rejected_total); gcc0=$(metric jvm_gc_count_total)
             gcm0=$(metric jvm_gc_millis_total); cpu0=$(metric process_cpu_millis_total)
             load=$(uptime | sed 's/.*load averages*: //')
+            read -r wc0 ws0 wb2_0 wb10_0 wb50_0 <<<"$(histogram)"
 
             stats=$(mktemp)
             ( while :; do docker stats --no-stream --format '{{.Name}} {{.CPUPerc}}' "$SERVER" hbase >> "$stats" 2>/dev/null; done ) &
@@ -64,6 +75,7 @@ for round in $(seq 1 "$ROUNDS"); do
 
             rej1=$(metric work_rejected_total); gcc1=$(metric jvm_gc_count_total)
             gcm1=$(metric jvm_gc_millis_total); cpu1=$(metric process_cpu_millis_total)
+            read -r wc1 ws1 wb2_1 wb10_1 wb50_1 <<<"$(histogram)"
             succ=$(echo "$out" | sed -n 's/.*successRps=\([0-9.]*\).*/\1/p')
             err=$(echo "$out" | sed -n 's/.*(errorRate=\([0-9.]*%\)).*/\1/p')
             errs=$(echo "$out" | grep '^errors:' | sed 's/errors: //')
@@ -71,9 +83,15 @@ for round in $(seq 1 "$ROUNDS"); do
             scpu=$(awk -v n="$SERVER" '$1==n{gsub("%","",$2);s+=$2;c++}END{if(c)printf "%.0f",s/c}' "$stats")
             hcpu=$(awk '$1=="hbase"{gsub("%","",$2);s+=$2;c++}END{if(c)printf "%.0f",s/c}' "$stats")
             rm -f "$stats"
+            # Chỉ tính trong đoạn đo (sau khởi động nóng): số lần, trung bình, và số lần chậm hơn 2 / 10 / 50 ms.
+            wl=$(awk -v c0="$wc0" -v c1="$wc1" -v s0="$ws0" -v s1="$ws1" -v a0="$wb2_0" -v a1="$wb2_1" \
+                -v b0="$wb10_0" -v b1="$wb10_1" -v d0="$wb50_0" -v d1="$wb50_1" 'BEGIN{
+                n=c1-c0; printf "workloadCalls=%d meanMs=%.3f over2ms=%d over10ms=%d over50ms=%d",
+                n, (n>0 ? (s1-s0)*1000/n : 0), n-(a1-a0), n-(b1-b0), n-(d1-d0)}')
 
             line="round=$round mc=$mc offered=$rate successRps=$succ err=$err [$errs] rejectedByServer=$((rej1 - rej0))"
             line+=" serverCpuMsPerSec=$(((cpu1 - cpu0) / MEASURE_S)) serverCPU=${scpu}% hbaseCPU=${hcpu}%"
+            line+=" $wl"
             line+=" gcCount=$((gcc1 - gcc0)) gcMs=$((gcm1 - gcm0)) hostLoad=[$load] | $lat"
             echo "$line" | tee -a "$LOG"
         done
