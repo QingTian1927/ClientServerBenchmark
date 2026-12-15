@@ -17,7 +17,7 @@ import java.util.concurrent.CompletionException;
  *
  * Task M3.1: xem docs/lessons/M3-01-http-client.md.
  */
-public final class WorkClient implements AsyncWorkClient {
+public final class WorkClient implements IdempotentAsyncWorkClient {
     private final HttpClient http;
     private final URI baseUri;
     private final Duration requestTimeout;
@@ -87,10 +87,24 @@ public final class WorkClient implements AsyncWorkClient {
      */
     @Override
     public CompletableFuture<RequestResult> getAsync(int durationMs, long intendedStartNanos) {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(baseUri + "/work?durationMs=" + durationMs))
+        return send(workRequest(durationMs).build(), intendedStartNanos);
+    }
+
+    /** Như {@link #getAsync(int, long)} nhưng gửi thêm header Idempotency-Key mang {@code requestId}. */
+    @Override
+    public CompletableFuture<RequestResult> getAsync(int durationMs, long intendedStartNanos, long requestId) {
+        return send(workRequest(durationMs).header("Idempotency-Key", Long.toString(requestId)).build(),
+                intendedStartNanos);
+    }
+
+    private HttpRequest.Builder workRequest(int durationMs) {
+        return HttpRequest.newBuilder(URI.create(baseUri + "/work?durationMs=" + durationMs))
                 .timeout(requestTimeout)
-                .GET()
-                .build();
+                .GET();
+    }
+
+    /** Gửi request và phân loại kết quả; dùng chung cho mọi kiểu getAsync để bảng phân loại chỉ có một bản. */
+    private CompletableFuture<RequestResult> send(HttpRequest request, long intendedStartNanos) {
         CompletableFuture<HttpResponse<Void>> future = http.sendAsync(request, HttpResponse.BodyHandlers.discarding());
 
         return future.handle((response, error) -> {

@@ -5,6 +5,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntToLongFunction;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 /**
  * Bọc một client khác và gọi lại (ngay, hoặc sau khi chờ) khi lỗi có thể thử lại (decorator, giống TimedWorkload phía server).
@@ -28,6 +29,8 @@ public final class RetryingWorkClient implements AsyncWorkClient {
     private final AtomicLong attempts = new AtomicLong();
     /** {@code null} nghĩa là không giới hạn số lần gọi lại theo ngân sách. */
     private final RetryBudget budget;
+    /** Nguồn mã request; {@code null} nghĩa là không gửi mã (gọi client bên trong như cũ). */
+    private final LongSupplier requestIds;
 
     /** Gọi lại ngay, không chờ. */
     public RetryingWorkClient(AsyncWorkClient delegate, int maxRetries) {
@@ -45,6 +48,16 @@ public final class RetryingWorkClient implements AsyncWorkClient {
     /** Như trên, thêm ngân sách retry dùng chung cho mọi request ({@code null} = không giới hạn). */
     public RetryingWorkClient(AsyncWorkClient delegate, int maxRetries, IntToLongFunction delayMillis,
                               RetryBudget budget) {
+        this(delegate, maxRetries, delayMillis, budget, null);
+    }
+
+    /**
+     * Như trên, thêm nguồn mã request: mỗi request xin ĐÚNG MỘT mã, mọi lần thử lại dùng lại mã đó, để server nhận
+     * ra và không xử lý trùng. Chỉ có tác dụng khi client bên trong là {@link IdempotentAsyncWorkClient}.
+     */
+    public RetryingWorkClient(AsyncWorkClient delegate, int maxRetries, IntToLongFunction delayMillis,
+                              RetryBudget budget, LongSupplier requestIds) {
+        this.requestIds = requestIds;
         this.budget = budget;
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         if (maxRetries < 0) {
@@ -62,20 +75,34 @@ public final class RetryingWorkClient implements AsyncWorkClient {
     @Override
     public CompletableFuture<RequestResult> getAsync(int durationMs, long intendedStartNanos) {
         recordRequest();
-        return attempt(durationMs, intendedStartNanos, maxRetries);
+
+        Long requestId = null;
+        if (requestIds != null) {
+            requestId = requestIds.getAsLong();
+        }
+
+        return attempt(durationMs, intendedStartNanos, maxRetries, requestId);
     }
 
-    private CompletableFuture<RequestResult> attempt(int durationMs, long start, int left) {
+    private CompletableFuture<RequestResult> attempt(int durationMs, long start, int left, Long requestId) {
         attempts.incrementAndGet();
-        return delegate.getAsync(durationMs, start).thenCompose(
+        return call(durationMs, start, requestId).thenCompose(
                 result -> (left > 0 && isRetryable(result) && budgetAllowsRetry())
                         ? CompletableFuture.runAsync(() -> { },
                             CompletableFuture.delayedExecutor(
                                     delayMillis.applyAsLong(maxRetries - left + 1),
                                     TimeUnit.MILLISECONDS)
-                            ).thenCompose(ignored -> attempt(durationMs, start, left - 1))
+                            ).thenCompose(ignored -> attempt(durationMs, start, left - 1, requestId))
                         : CompletableFuture.completedFuture(result)
         );
+    }
+
+    /** Gọi client bên trong, kèm mã request nếu có mã và client biết gửi nó. */
+    private CompletableFuture<RequestResult> call(int durationMs, long start, Long requestId) {
+        if (requestId != null && delegate instanceof IdempotentAsyncWorkClient keyed) {
+            return keyed.getAsync(durationMs, start, requestId);
+        }
+        return delegate.getAsync(durationMs, start);
     }
 
     /** Báo cho ngân sách biết có một request mới. */
