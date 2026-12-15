@@ -651,7 +651,7 @@ trên. Trung bình ba vòng:
   request vẫn gọi gần đủ 4 lần, chỉ là muộn hơn.
 - **Độ trễ tệ hơn hẳn:** p95 527 ms, vượt mục tiêu 200 ms, vì độ trễ gồm cả thời gian chờ.
 - Muốn giảm tải trong tình huống này phải giảm số lần gọi lại: giới hạn tỉ lệ retry trên toàn client (mục 15.2)
-  hoặc ngắt mạch (circuit breaker, chưa thử).
+  hoặc ngắt mạch (circuit breaker, mục 15.3).
 
 ### 15.2 Retry budget
 
@@ -668,3 +668,33 @@ trên. Trung bình ba vòng:
 - Budget chặn tải ở đúng 1.100 lượt/giây (thêm 10%), và thành công gần bằng khi không retry.
 - Budget **không làm tăng** thành công khi quá tải kéo dài; tác dụng của nó là giới hạn thiệt hại. Chưa đo trường
   hợp lỗi thoáng qua, nơi retry mới có thể cứu được request.
+
+### 15.3 Circuit breaker
+
+`CircuitBreakingWorkClient` bọc ngoài `RetryingWorkClient`: sau N lỗi liên tiếp (503, timeout, lỗi kết nối) cầu dao mở
+và chặn ngay tại client trong một khoảng cooldown; hết cooldown chỉ cho một request thử đi, thành công thì đóng lại,
+thất bại thì mở lại. Request bị chặn không gọi server và không được báo cho cầu dao như một lỗi. Bật bằng
+`-Dclient.breakerFailures=N` và `-Dclient.breakerCooldownMillis=C`. Mọi kiểu dưới đây dùng retry 3 lần, backoff
+100 ms, budget 10%; một server 1 CPU, 1.000 RPS, 30 giây, ba vòng xen kẽ
+(`./scripts/retry-storm.sh "3:100:10 3:100:10:5:1000 ..." 1000 3`). Trung bình ba vòng:
+
+| Cấu hình | Ngưỡng lỗi | Cooldown | Thành công mỗi giây | Server nhận mỗi giây | p95 thành công |
+|---|---|---|---|---|---|
+| Không cầu dao | không có | không có | 189 | 1.100 | 55 ms |
+| B | 5 | 1.000 ms | 24 | 75 | 97 ms |
+| C | 20 | 1.000 ms | 24 | 95 | 105 ms |
+| D | 5 | 5.000 ms | 4,5 | 15 | 99 ms |
+| E | 5 | 200 ms | 98 | 301 | 91 ms |
+
+- **Cầu dao giảm mạnh tải lên server nhưng cũng giảm mạnh số request thành công** trong tình huống này: server
+  không chết mà vẫn xử lý được khoảng 190 request/giây, nên chặn nhiều là bỏ phí khả năng của nó. Ngay cấu hình nhẹ
+  nhất (E) cũng chỉ đạt khoảng một nửa so với không có cầu dao.
+- **Cooldown quyết định kết quả nhiều hơn ngưỡng lỗi:** cooldown 5 giây còn 4,5 thành công mỗi giây, cooldown 200 ms
+  được 98. Tăng ngưỡng từ 5 lên 20 gần như không đổi (24 và 24). Giả thuyết: ở tỉ lệ lỗi 81% thì 20 lỗi liên tiếp
+  cũng đến rất nhanh, nên cầu dao vẫn mở gần hết thời gian; chưa kiểm chứng riêng.
+- **Cầu dao chỉ chặn bớt, không đưa server ra khỏi quá tải:** ở cấu hình E server vẫn nhận khoảng 300 lượt mỗi giây,
+  cao hơn khả năng khoảng 190, và vẫn từ chối hàng nghìn request.
+- Tỉ lệ lỗi phía client tăng lên 90–99,6% vì request bị chặn được tính là lỗi kết nối. Con số này không so sánh trực
+  tiếp được với 81% khi không có cầu dao.
+- Kết luận chỉ cho server quá tải một phần như phép thử này. Cầu dao thường dùng cho server hỏng hẳn hoặc quá chậm,
+  nơi mỗi request gửi đi làm tình hình tệ hơn; trường hợp đó chưa đo.
