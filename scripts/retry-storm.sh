@@ -2,7 +2,7 @@
 # Đo ảnh hưởng của retry lên một server 1 CPU đang quá tải. Mỗi lượt dùng container mới.
 #
 # Cần: ./scripts/build.sh và docker build -t benchmark-server:dev .
-# Dùng:   ./scripts/retry-storm.sh "<kiểu...>" <rps> <số vòng>     (kiểu = maxRetries[:backoffMillis[:budgetPercent[:breakerFailures]]])
+# Dùng:   ./scripts/retry-storm.sh "<kiểu...>" <rps> <số vòng>     (kiểu = maxRetries[:backoffMillis[:budgetPercent[:breakerFailures[:cooldownMillis]]]])
 # Ví dụ:  ./scripts/retry-storm.sh "0 3 3:100" 1000 3
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -27,10 +27,11 @@ metric() { curl -s "http://127.0.0.1:$PORT/prometheus" | awk -v n="$1" '$1==n{pr
 for round in $(seq 1 "$ROUNDS"); do
     for mode in $MODES; do
         retries="${mode%%:*}"
-        IFS=: read -r _ backoff budget breaker <<<"$mode"
+        IFS=: read -r _ backoff budget breaker cooldown <<<"$mode"
         backoff="${backoff:-0}"
         budget="${budget:--1}"
         breaker="${breaker:-0}"
+        cooldown="${cooldown:-1000}"
         cleanup
         docker run -d --name "$SERVER" --cpus=1 --memory=3g --memory-swap=3g \
             -p "127.0.0.1:$PORT:8080" benchmark-server:dev >/dev/null
@@ -38,7 +39,7 @@ for round in $(seq 1 "$ROUNDS"); do
         java -cp "$CP" com.benchmark.report.BenchmarkMain "$RATE" "$WARMUP_S" 2000 "http://127.0.0.1:$PORT" >/dev/null 2>&1
 
         done0=$(metric work_completed_total); rej0=$(metric work_rejected_total)
-        out=$(java -Dclient.maxRetries="$retries" -Dclient.backoffMillis="$backoff" -Dclient.retryBudgetPercent="$budget" -Dclient.breakerFailures="$breaker" -cp "$CP" com.benchmark.report.BenchmarkMain \
+        out=$(java -Dclient.maxRetries="$retries" -Dclient.backoffMillis="$backoff" -Dclient.retryBudgetPercent="$budget" -Dclient.breakerFailures="$breaker" -Dclient.breakerCooldownMillis="$cooldown" -cp "$CP" com.benchmark.report.BenchmarkMain \
             "$RATE" "$MEASURE_S" 2000 "http://127.0.0.1:$PORT" 2>&1)
         done1=$(metric work_completed_total); rej1=$(metric work_rejected_total)
 
