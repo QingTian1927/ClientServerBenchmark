@@ -698,3 +698,53 @@ thất bại thì mở lại. Request bị chặn không gọi server và không
   tiếp được với 81% khi không có cầu dao.
 - Kết luận chỉ cho server quá tải một phần như phép thử này. Cầu dao thường dùng cho server hỏng hẳn hoặc quá chậm,
   nơi mỗi request gửi đi làm tình hình tệ hơn; trường hợp đó chưa đo.
+
+## 16. Idempotency: gọi lại không được ghi trùng
+
+Câu hỏi: khi server đã ghi vào HBase nhưng client không nhận được phản hồi (timeout) rồi gọi lại, có ghi trùng không?
+Trước thay đổi này row key là `bucket-epochMillis-rid`, mà `rid` do server sinh bằng bộ đếm và `epochMillis` là giờ ghi,
+nên mỗi lần gọi lại ra một row mới.
+
+**Thiết kế (chỉ đường HTTP với HBase, không đổi interface `Workload` và `AsyncWorkClient` của mentor):**
+- Row key chỉ tính từ `rid`: `bucket-rid` (`HBaseResultStore.rowKey(rid, buckets)`); giờ ghi vẫn lưu ở cột `ts`.
+  Cái giá: key không còn xếp theo thời gian, không quét khoảng thời gian bằng key được nữa.
+- Client sinh một mã cho mỗi request (`RetryingWorkClient`, xin đúng một lần, mọi lần thử dùng lại) và gửi trong header
+  `Idempotency-Key` (`WorkClient`); `WorkHandler` đọc header, kiểm tra (số không âm, trong phạm vi `long`, sai thì 400),
+  rồi gọi `IdempotentWorkload.run(durationMs, requestId)`; `HBaseWorkload` dùng mã đó làm `rid`.
+- `Put` vào cùng row key ghi đè (HBase thêm một version), nên gọi lại cùng mã không tạo row mới.
+
+**Phép đo.** Hạ timeout của client xuống 3 ms (`-Dclient.timeoutMillis=3`) để một phần request bị timeout dù server
+vẫn ghi xong (mô phỏng mất phản hồi; đây là cách làm có chủ ý, không phải lỗi mạng thật). 500 RPS, tối đa 3 lần gọi
+lại (gọi ngay, không backoff), server 1 CPU và `maxConcurrent=8`, HBase 2 CPU, mỗi lượt: bảng trống, server mới,
+10 giây khởi động nóng, 30 giây đo; ba vòng, hai chế độ xen kẽ (`./scripts/idempotency.sh 3 500 3`). `rows` là số row
+HBase có thêm trong đoạn đo, `sent` là số request client gửi (15.000):
+
+| Vòng | Không gửi mã: rows − sent | Có gửi mã: rows − sent |
+|---|---|---|
+| 1 | +46 | −15 |
+| 2 | +85 | −4 |
+| 3 | +110 | −3 |
+| Trung bình | **+80** | **−7** |
+
+- **Không gửi mã, `rows` luôn lớn hơn số request**: ít nhất 46, 85 và 110 row ghi trùng. Đây là cận dưới, vì có request
+  không để lại row nào cũng làm hiệu này nhỏ đi.
+- **Có gửi mã, `rows` không bao giờ vượt `sent`** (nhỏ hơn 3–15 row: các request mà mọi lần thử đều không tới được bước
+  ghi). Mỗi mã chỉ ứng với tối đa một row.
+- Số request thành công mỗi giây gần như như nhau (498,4 và 498,5); số lần gọi lại thay đổi mạnh giữa các vòng
+  (94–279 mỗi 15.000 request) vì timeout 3 ms là điều kiện rất nhiễu. Chỉ có ba vòng, nên con số +80 chỉ cho biết bậc
+  độ lớn, không phải một giá trị chính xác.
+
+**Lỗi chỉ thấy được khi đo thật.** Lần chạy đầu ở chế độ có mã vẫn ra `rows` lớn hơn `sent` (15.025 so với 15.000), điều
+mà thiết kế nói là không thể. Nguyên nhân: `ServerMain` bọc workload trong `TimedWorkload` để đo thời gian, mà lớp này
+chỉ cài `Workload`, nên `WorkHandler` thấy "workload không biết dùng mã" và âm thầm bỏ qua header. Mọi test trước đó dùng
+đối tượng giả nên đều qua. Đã sửa (`TimedWorkload` truyền mã xuống) và thêm test ở chỗ nối (`WorkHandler` bọc
+`TimedWorkload`). Hai lần chạy đầu của quy trình đo cũng bị bỏ vì lỗi của chính phép đo: xoá bảng khi server đang giữ
+kết nối làm mọi request trả 500, và biểu thức đọc kết quả `count` bị sai; số liệu hai lần đó không dùng.
+
+**Giới hạn:**
+- Mã hiện là bộ đếm trong một tiến trình client: hai client cùng chạy sẽ cấp trùng mã và ghi đè lên nhau. Hệ thống thật
+  cần mã duy nhất toàn cục (ví dụ UUID), kéo theo đổi định dạng key.
+- Row ghi đè mang `ts` và tên thread của **lần ghi cuối**, không phải lần đầu.
+- Chỉ phủ HTTP với HBase. gRPC và Vert.x chưa gửi hay đọc mã; workload đốt CPU không có trạng thái nên không cần.
+- Chưa kiểm tra trường hợp hai lần thử của cùng một mã chạy **đồng thời** trên server (hai ghi đè cùng lúc); với `Put`
+  thì kết quả cuối vẫn là một row, nhưng chưa có phép đo riêng.
