@@ -10,8 +10,11 @@ import java.util.function.LongSupplier;
  *
  * <p>Số liệu: một histogram (số lần theo từng nấc thời gian), tổng thời gian và số lần lỗi. Histogram cho thấy cả những
  * lần chậm bất thường mà trung bình che mất. Số liệu được nhiều thread ghi cùng lúc.
+ *
+ * <p>Lớp bọc này phải truyền được mã request xuống workload bên trong; nếu không, nó che mất khả năng của workload và
+ * server âm thầm bỏ qua header Idempotency-Key (xem {@link #run(int, long)}).
  */
-public final class TimedWorkload implements Workload, AutoCloseable {
+public final class TimedWorkload implements IdempotentWorkload, AutoCloseable {
 
     /** Cận trên của các nấc, tính bằng nano giây: 0,25 / 0,5 / 1 / 2 / 5 / 10 / 50 ms. Lớn hơn cận cuối là nấc tràn. */
     public static final long[] BOUNDS_NANOS = {250_000, 500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, 50_000_000};
@@ -45,13 +48,30 @@ public final class TimedWorkload implements Workload, AutoCloseable {
      */
     @Override
     public void run(int durationMs) {
-        // TODO: đo thời gian delegate.run(durationMs) bằng nanoClock; ghi vào totalNanos và buckets[bucketFor(...)];
-        //       nếu delegate ném lỗi thì failures.increment() và ném lại đúng lỗi đó. Dùng try/finally.
+        timed(() -> delegate.run(durationMs));
+    }
+
+    /**
+     * Như {@link #run(int)} nhưng truyền {@code requestId} xuống workload bên trong nếu nó là {@link IdempotentWorkload}.
+     * Nếu không phải (ví dụ workload đốt CPU, không có trạng thái để trùng) thì chạy như {@link #run(int)}.
+     */
+    @Override
+    public void run(int durationMs, long requestId) {
+        timed(() -> {
+            if (delegate instanceof IdempotentWorkload keyed) {
+                keyed.run(durationMs, requestId);
+            } else {
+                delegate.run(durationMs);
+            }
+        });
+    }
+
+    private void timed(Runnable work) {
         long start = nanoClock.getAsLong();
         boolean ok = false;
 
         try {
-            delegate.run(durationMs);
+            work.run();
             ok = true;
         } finally {
             long elapsed = nanoClock.getAsLong() - start;
