@@ -1,5 +1,6 @@
 package com.benchmark.server.http;
 
+import com.benchmark.workload.IdempotentWorkload;
 import com.benchmark.workload.Workload;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
@@ -17,8 +18,11 @@ import java.util.Objects;
  */
 final class WorkHandler implements HttpHandler {
 
-    private static final String ERROR_JSON = "{\"error\":\"durationMs must be an integer between 0 and 100\"}";
+    private static final String DURATION_MS_ERROR_JSON = "{\"error\":\"durationMs must be an integer between 0 and 100\"}";
     private static final String DURATION_MS_PARAMETER = "durationMs";
+    private static final String IDEMPOTENCY_KEY_ERROR_JSON = "{\"error\":\"Idempotency-Key must be a long greater than 0\"}";
+    /** Header client gửi để đánh dấu request; mọi lần gọi lại của một request mang cùng giá trị. */
+    static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
     static final int DEFAULT_DURATION_MS = 5;
     static final int MAX_DURATION_MS = 100;
 
@@ -94,11 +98,27 @@ final class WorkHandler implements HttpHandler {
         try {
             durationMs = parseDurationMs(exchange.getRequestURI().getQuery());
         } catch (IllegalArgumentException e) {
-            sendJson(exchange, 400, ERROR_JSON);
+            sendJson(exchange, 400, DURATION_MS_ERROR_JSON);
             return;
         }
 
-        workload.run(durationMs);
+        if (!(workload instanceof IdempotentWorkload) || exchange.getRequestHeaders().get(IDEMPOTENCY_KEY_HEADER) == null) {
+            workload.run(durationMs);
+        } else {
+            long requestId;
+            try {
+                requestId = Long.parseLong(exchange.getRequestHeaders().getFirst(IDEMPOTENCY_KEY_HEADER));
+                if (requestId < 0) {
+                    sendJson(exchange, 400, IDEMPOTENCY_KEY_ERROR_JSON);
+                    return;
+                }
+
+                ((IdempotentWorkload) workload).run(durationMs, requestId);
+            } catch (NumberFormatException e) {
+                sendJson(exchange, 400, IDEMPOTENCY_KEY_ERROR_JSON);
+                return;
+            }
+        }
 
         sendJson(exchange, 200, "{\"durationMs\":" + durationMs + "}");
     }
