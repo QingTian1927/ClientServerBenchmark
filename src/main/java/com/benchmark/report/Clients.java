@@ -11,7 +11,8 @@ import java.time.Duration;
 /** Chọn client theo URL, và file CSV tương ứng để số HTTP và gRPC không trộn vào nhau. */
 final class Clients {
 
-    private static final Duration TIMEOUT = Duration.ofSeconds(2);
+    /** Mặc định 2 giây; {@code -Dclient.timeoutMillis=N} đổi (hạ thấp để mô phỏng mất phản hồi). */
+    private static final Duration TIMEOUT = Duration.ofMillis(Long.getLong("client.timeoutMillis", 2000L));
 
     /** Client kèm việc đóng nó lại khi xong. */
     static final class Opened implements AutoCloseable {

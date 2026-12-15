@@ -13,6 +13,8 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 import java.util.function.IntToLongFunction;
 
 /**
@@ -21,6 +23,9 @@ import java.util.function.IntToLongFunction;
  * {@code -Dclient.maxRetries=N} (mặc định 0) bật gọi lại khi 503, timeout hoặc lỗi kết nối.
  * {@code -Dclient.backoffMillis=B} (mặc định 0 = gọi lại ngay) chờ theo {@link Backoff}: trần B, 2B, 4B, ... tối đa 10B.
  * {@code -Dclient.retryBudgetPercent=P} (mặc định -1 = không giới hạn) chỉ cho gọi lại tối đa P% số request.
+ * {@code -Dclient.idempotent=true} gửi header Idempotency-Key: mỗi request một mã, mọi lần gọi lại dùng chung mã đó.
+ * {@code -Dclient.idBase=B} (mặc định 0) là mã đầu tiên được cấp, để các lần chạy không đè lên row của nhau.
+ * {@code -Dclient.timeoutMillis=N} (mặc định 2000) đổi timeout của client HTTP/gRPC.
  * {@code -Dclient.breakerFailures=N} (mặc định 0 = tắt) mở cầu dao sau N lỗi liên tiếp;
  * {@code -Dclient.breakerCooldownMillis=C} (mặc định 1000) là thời gian chờ trước khi thử lại.
  */
@@ -51,6 +56,11 @@ public final class BenchmarkMain {
         int breakerFailures = Integer.getInteger("client.breakerFailures", 0);
         long breakerCooldownMillis = Long.getLong("client.breakerCooldownMillis", 1000L);
 
+        boolean idempotent = Boolean.getBoolean("client.idempotent");
+        long idBase = Long.getLong("client.idBase", 0L);
+        AtomicLong nextId = new AtomicLong(idBase);
+        LongSupplier requestIds = idempotent ? nextId::getAndIncrement : null;
+
         Path csv = Clients.csvFile(url);
         System.out.printf("target=%d rps, %d s, maxInFlight=%d, %s%n", rps, seconds, maxInFlight, url);
         LoadGenerator.LoadResult result;
@@ -58,7 +68,7 @@ public final class BenchmarkMain {
         long blocked;
         try (Clients.Opened client = Clients.open(url)) {
             // maxRetries = 0 vẫn bọc: mỗi request gọi đúng một lần, và đếm được số lần gọi.
-            RetryingWorkClient retrying = new RetryingWorkClient(client.client(), maxRetries, delay, budget);
+            RetryingWorkClient retrying = new RetryingWorkClient(client.client(), maxRetries, delay, budget, requestIds);
             AsyncWorkClient top = retrying;
             CircuitBreakingWorkClient breaking = null;
             if (breakerFailures > 0) {
@@ -76,6 +86,7 @@ public final class BenchmarkMain {
         System.out.print(summary.toText());
         System.out.printf("maxRetries=%d backoffMillis=%d retryBudgetPercent=%d attempts=%d sent=%d dropped=%d%n",
                 maxRetries, backoffMillis, budgetPercent, attempts, result.sent(), result.dropped());
+        System.out.printf("idempotent=%b requestIdsIssued=%d%n", idempotent, nextId.get() - idBase);
         System.out.printf("breakerFailures=%d breakerCooldownMillis=%d blocked=%d%n",
                 breakerFailures, breakerCooldownMillis, blocked);
         CsvReport.append(csv, CsvReport.row(rps, summary));
