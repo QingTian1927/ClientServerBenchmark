@@ -77,7 +77,7 @@ class HBaseWriterTest {
 
         assertEquals(1, r.puts.size());
         Put put = r.puts.get(0);
-        assertArrayEquals("2-1796871600123-000000042".getBytes(StandardCharsets.UTF_8), put.getRow());
+        assertArrayEquals("2-000000042".getBytes(StandardCharsets.UTF_8), put.getRow());
         List<Cell> thr = put.get(HBaseResultStore.FAMILY, "thr".getBytes(StandardCharsets.UTF_8));
         assertEquals("worker-1", new String(CellUtil.cloneValue(thr.get(0)), StandardCharsets.UTF_8));
         List<Cell> data = put.get(HBaseResultStore.FAMILY, "data".getBytes(StandardCharsets.UTF_8));
