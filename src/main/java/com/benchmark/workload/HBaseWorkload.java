@@ -19,7 +19,7 @@ import java.util.function.LongSupplier;
  *       {@link Workload#run} không khai báo lỗi kiểm tra; server sẽ trả 500.</li>
  * </ul>
  */
-public final class HBaseWorkload implements Workload, AutoCloseable {
+public final class HBaseWorkload implements IdempotentWorkload, AutoCloseable {
 
     private final HBaseWriter writer;
     private final byte[] data;
@@ -45,6 +45,19 @@ public final class HBaseWorkload implements Workload, AutoCloseable {
         long rid = nextRid.getAndIncrement();
         try {
             writer.write(rid, clock.getAsLong(), Thread.currentThread().getName(), data);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Như {@link #run(int)} nhưng dùng {@code requestId} do client gửi thay cho bộ đếm của server, nên gọi lại cùng mã
+     * thì ghi đè đúng row cũ.
+     */
+    @Override
+    public void run(int durationMs, long requestId) {
+        try {
+            writer.write(requestId, clock.getAsLong(), Thread.currentThread().getName(), data);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

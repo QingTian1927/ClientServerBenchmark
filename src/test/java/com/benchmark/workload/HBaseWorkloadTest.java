@@ -96,6 +96,53 @@ class HBaseWorkloadTest {
     }
 
     @Test
+    void clientRequestIdIsUsedInsteadOfTheCounter() {
+        Recorder r = new Recorder();
+        HBaseWorkload w = workload(r, 1, 1);
+
+        w.run(5, 77);
+
+        assertEquals(1, r.puts.size());
+        assertEquals("77", column(r.puts.get(0), "rid"));
+    }
+
+    @Test
+    void sameClientRequestIdTwiceTargetsTheSameRowEvenAtDifferentTimes() {
+        Recorder r = new Recorder();
+        long[] now = {1000};
+        HBaseWorkload w = new HBaseWorkload(new HBaseWriter(fakeConnection(r), "work", 4), 1, () -> now[0]);
+
+        w.run(5, 7);
+        now[0] = 9000;
+        w.run(5, 7);
+
+        assertEquals(2, r.puts.size());
+        assertTrue(java.util.Arrays.equals(r.puts.get(0).getRow(), r.puts.get(1).getRow()),
+                "gọi lại cùng mã phải ra cùng row key");
+        assertEquals("9000", column(r.puts.get(1), "ts"));
+    }
+
+    @Test
+    void clientRequestIdDoesNotConsumeTheServerCounter() {
+        Recorder r = new Recorder();
+        HBaseWorkload w = workload(r, 1, 1);
+
+        w.run(5, 77);
+        w.run(5);
+
+        assertEquals("0", column(r.puts.get(1), "rid"));
+    }
+
+    @Test
+    void failureWithAClientRequestIdIsStillWrapped() {
+        Recorder r = new Recorder();
+        r.failPutWith = new IOException("hbase down");
+        HBaseWorkload w = workload(r, 1, 1);
+
+        assertThrows(UncheckedIOException.class, () -> w.run(5, 7));
+    }
+
+    @Test
     void requestIdsCountUpFromZero() {
         Recorder r = new Recorder();
         HBaseWorkload w = workload(r, 1, 1);
