@@ -3,10 +3,14 @@ package com.benchmark.server.http;
 import com.benchmark.hbase.HBaseWriter;
 import com.benchmark.workload.CpuWorkload;
 import com.benchmark.workload.HBaseWorkload;
+import com.benchmark.workload.KafkaWorkload;
 import com.benchmark.workload.TimedWorkload;
 import com.benchmark.workload.Workload;
 
 import java.io.IOException;
+import java.util.Properties;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.common.serialization.StringSerializer;
 
 /** Entry point: ServerMain [port], mặc định 8080. */
 public final class ServerMain {
@@ -70,7 +74,23 @@ public final class ServerMain {
                 HBaseWriter writer = HBaseWriter.connect(master, table, buckets);
                 yield new HBaseWorkload(writer, payload, System::currentTimeMillis);
             }
-            default -> throw new IllegalArgumentException("work.kind must be cpu or hbase: " + kind);
+            case "kafka" -> {
+                String bootstrap = System.getProperty("kafka.bootstrap", "kafka:9092");
+                String topic = System.getProperty("kafka.topic", "work");
+                int payload = Integer.getInteger("kafka.payload", 256);
+
+                Properties props = new Properties();
+                props.put("bootstrap.servers", bootstrap);
+                props.put("key.serializer", StringSerializer.class.getName());
+                props.put("value.serializer", StringSerializer.class.getName());
+                props.put("acks", "all");
+                // Broker không trả lời thì báo lỗi sau 2 giây thay vì treo request tới 60 giây (mặc định).
+                props.put("max.block.ms", "2000");
+                props.put("delivery.timeout.ms", "5000");
+                props.put("request.timeout.ms", "2000");
+                yield new KafkaWorkload(new KafkaProducer<String, String>(props), topic, payload);
+            }
+            default -> throw new IllegalArgumentException("work.kind must be cpu, hbase or kafka: " + kind);
         };
     }
 }
