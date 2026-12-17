@@ -748,3 +748,105 @@ kết nối làm mọi request trả 500, và biểu thức đọc kết quả `
 - Chỉ phủ HTTP với HBase. gRPC và Vert.x chưa gửi hay đọc mã; workload đốt CPU không có trạng thái nên không cần.
 - Chưa kiểm tra trường hợp hai lần thử của cùng một mã chạy **đồng thời** trên server (hai ghi đè cùng lúc); với `Put`
   thì kết quả cuối vẫn là một row, nhưng chưa có phép đo riêng.
+
+## 17. Kafka: dự đoán viết trước khi đo
+
+Mentor yêu cầu viết dự đoán trước khi đo. Phần dự đoán này được viết trước khi có số đo Kafka (commit chung với kết quả, nên lịch sử git không chứng minh được thứ tự); kết quả đo ở 17.1 trở đi.
+
+**Tình huống:** 1000 request mỗi giây vào Kafka, consumer chỉ xử lý được 190 message mỗi giây. Vì sink hiện ghi thẳng
+HBase nên nhanh hơn nhiều; để có đúng 190 mỗi giây, sink sẽ được làm chậm có chủ đích (mỗi message tốn khoảng 5 ms như
+workload CPU ban đầu). Điều này sẽ được ghi lại khi đo.
+
+**Dự đoán của người học:**
+
+1. Sau 10 phút, hàng đợi dài (1000 × 60 × 10) − (190 × 60 × 10) = 600.000 − 114.000 = **486.000 message**.
+2. Độ trễ đầu-cuối: thời gian xử lý một message là 1000 / 190 ≈ 5,26 ms; nhân với số message đang chờ (486.000) ra
+   tổng thời gian chờ, **khoảng 2.558 giây (khoảng 42,6 phút)** cho message đến vào phút thứ 10. Người học coi như hàng
+   đợi đã đầy khi tính.
+3. Kafka giúp **burst ngắn**, không giúp quá tải kéo dài: quá tải kéo dài mà thêm Kafka thì cũng như một hàng đợi
+   thường cấp cho một pool xử lý. Ưu điểm của Kafka ở đây là khả năng giữ lại (retain) message.
+
+(Hai con số 486.000 và 2.558 giây do Claude tính theo công thức của người học; lập luận và công thức là của người học.)
+
+### 17.1 Kết quả đo, so với dự đoán
+
+Một lượt (`./scripts/kafka-backlog.sh 1000 600 5`): tải 1.000 RPS trong 10 phút vào server (bỏ message vào Kafka,
+`maxConcurrent=32`, 1 CPU), sink bị làm chậm bằng cách đốt 5 ms CPU mỗi message (container 1 CPU), 3 partition, rồi chờ
+sink xử lý hết. Chỉ một lượt, chưa lặp lại. Sink thực tế xử lý khoảng 190–192 message mỗi giây, khớp với giả định.
+
+| | Dự đoán | Đo được |
+|---|---|---|
+| Hàng đợi (lag) lúc tải dừng, khoảng phút 10 | 486.000 | **480.789** (−1,1%) |
+| Độ trễ đầu-cuối của message gửi vào cuối đợt tải | khoảng 2.558 giây (42,6 phút) | **khoảng 2.520 giây (42,0 phút)** (−1,5%) |
+
+- Lag tăng đều khoảng 750–840 message mỗi giây trong đợt tải (995 vào trừ 190 ra ≈ 805), không có điểm nào "đầy": Kafka
+  giữ hết 480.789 message, không từ chối và không mất message nào (sink ghi 597.973 message: 596.973 request
+  được nhận cộng 1.000 message khởi động).
+- Chênh nhỏ so với dự đoán đến từ việc 3.027 trên 600.000 request (0,5%) bị lỗi HTTP ở đầu vào, nên tốc độ vào thực tế
+  là 995 chứ không phải 1.000 mỗi giây. Chưa rõ nguyên nhân của các lỗi này (log server không có exception; nghi vấn là
+  503 do vượt `maxConcurrent`, chưa kiểm chứng).
+- Sink xả với tốc độ 191,6 message mỗi giây, mất 2.512 giây từ lúc tải dừng đến khi hàng đợi về 0.
+- **Điều đáng chú ý:** phía client vẫn thấy thành công 99,5% với p95 6,9 ms, trong khi message thật sự đến HBase muộn
+  tới 42 phút. Latency client đo được ở đường Kafka chỉ là thời gian "đã nhận", không phải thời gian "đã ghi".
+- Dự đoán số 3 (Kafka giúp burst ngắn, không giúp quá tải kéo dài) **chưa được kiểm tra riêng**: phép đo này cho thấy
+  quá tải kéo dài làm hàng đợi dài vô hạn, nhưng chưa đo trường hợp burst ngắn.
+
+### 17.2 Burst ngắn: có Kafka và không có
+
+Tiêu chí đặt trước khi đo: dự đoán "Kafka giúp burst ngắn" được ủng hộ nếu (a) đầu vào gần như không từ chối, (b) mọi
+message được nhận đều được ghi vào HBase, (c) thời gian xả gần bằng (số message tồn) chia 190. Burst: 1.000 RPS trong
+30 giây rồi dừng (`./scripts/kafka-backlog.sh 1000 30 5`), sink bị làm chậm 5 ms CPU mỗi message. So với một server 1 CPU
+ghi thẳng bằng workload CPU 5 ms (cùng nghẽn khoảng 190 mỗi giây, `./scripts/retry-storm.sh "0" 1000 1`). Mỗi bên một lượt,
+chưa lặp lại; hai bên khác workload nên chỉ so được nghẽn đầu vào, không so được thời gian xử lý từng message.
+
+| | Qua Kafka (sink chậm 190/s) | Ghi thẳng, nghẽn 190/s |
+|---|---|---|
+| Request thành công ở đầu vào | 29.893 / 30.000 (99,6%) | khoảng 5.650 / 30.000 (18,8%) |
+| Request bị từ chối | 107 (0,36%) | 24.355 (81,2%) |
+| p95 của request thành công | 7,1 ms | 52,7 ms |
+| Message sink đã ghi (không tính khởi động) | 29.893 (đúng bằng số được nhận) | khoảng 5.650 |
+| Thời gian từ lúc dừng tải đến khi xử lý hết | 134 giây (lag lúc dừng tải 23.704) | không có hàng đợi |
+
+- (a) Đạt một phần: 0,36% bị từ chối, nhỏ nhưng vẫn lớn hơn ngân sách lỗi 0,1% của SLO 99,9%.
+- (b) Đạt: 29.893 message được nhận, sink ghi 30.893 (gồm 1.000 message khởi động), không mất message nào. Đây là số sink
+  đếm, chưa đếm lại row trong HBase.
+- (c) Gần đạt: 23.704 / 190 ≈ 125 giây theo tính, đo được 134 giây (cao hơn khoảng 7%; sink chậm hơn 190 một chút ở
+  đầu lượt, chưa tìm hiểu thêm).
+- Kết luận có giới hạn: với một burst 30 giây, Kafka nhận được gần như toàn bộ lượng tải và xử lý hết sau khoảng
+  2 phút, trong khi đường ghi thẳng làm mất khoảng 81% request. Cái giá là độ trễ đầu-cuối của message cuối đợt tải
+  lên tới khoảng 133 giây, dù client chỉ thấy p95 7,1 ms. Cùng với 17.1 (quá tải kéo dài thì hàng đợi tăng đều và
+  message cuối chờ khoảng 42 phút), kết quả phù hợp với dự đoán số 3.
+- Chưa giải thích được: đường Kafka vẫn từ chối khoảng 0,4% request (0,5% ở lượt 10 phút) trong khi server chỉ ở
+  khoảng 16% công suất (mỗi lần gửi mất khoảng 5 ms với 32 chỗ chạy cùng lúc). Nếu nguyên nhân giống nhau thì mức
+  0,3% của cấu hình 6 pod chưa chắc do thiếu công suất; cần đếm riêng số 503 và số lỗi khác ở phía server để biết.
+
+### 17.3 Lỗi đầu vào của đường Kafka là mã nào
+
+Server giờ xuất thêm hai thứ ở `/prometheus`: `http_responses_total{code=...}` (đếm theo mã trạng thái, bằng một
+`Filter` gắn vào `/work`) và `worker_queue_wait_seconds` (thời gian tác vụ chờ trong hàng đợi của pool trước khi một
+thread chạy nó, bằng cách bọc `Executor`). Chạy lại burst 30 giây ở 1.000 RPS (`./scripts/kafka-backlog.sh 1000 30 5`), một
+lượt, lấy số của server sau khi tải dừng:
+
+| | Số liệu |
+|---|---|
+| Phản hồi 200 / 503 | 30.544 / 456 |
+| `work_rejected_total` (giới hạn chạy cùng lúc từ chối) | 456, đúng bằng số 503 |
+| Phản hồi khác 200 và 503 (500, 4xx) | 0 |
+| Chờ trong hàng đợi pool, dưới 0,25 ms | 30.341 / 31.108 (97,5%) |
+| Chờ trong hàng đợi pool, trên 5 ms / trên 10 ms / trên 50 ms | 87 / 33 / 0 |
+| Thời gian lời gọi workload (gửi lên Kafka và chờ xác nhận): trung bình | 3,6 ms |
+| Lời gọi workload trên 10 ms / trên 50 ms | 539 / 153 |
+| CPU của server | khoảng 16% của 1 CPU; GC 59 lần, tổng 65 ms |
+
+- **Mọi lỗi đầu vào là 503 do giới hạn `maxConcurrent=32`**, không phải lỗi 500 hay lỗi khác.
+- Tỉ lệ lỗi dao động giữa các lượt cùng cấu hình: 0,36% (107/30.000) ở lượt trước, 1,5% (456) ở lượt này, 0,5% ở lượt
+  10 phút. Chỉ có ba lượt, chưa đủ để nói con số nào là điển hình.
+- Với 1.000 request mỗi giây và trung bình 3,6 ms mỗi lời gọi, số request chạy cùng lúc trung bình chỉ khoảng 4, xa so
+  với giới hạn 32. Để chạm 32 phải có những khoảng ngắn mà nhiều lời gọi cùng chậm một lúc. Có 153 lời gọi trên 50 ms
+  (0,5%), cùng cỡ với số lỗi, nên **giả thuyết (chưa kiểm chứng)** là lỗi đến từ những đợt chậm đồng loạt trong lời gọi
+  gửi lên Kafka, không phải từ việc thiếu công suất kéo dài. GC (tổng 65 ms) và chờ trong hàng đợi pool (không có tác
+  vụ nào trên 50 ms) không đủ để giải thích.
+- Chưa biết vì sao các lời gọi chậm đồng loạt. Cần một phép đo chi tiết hơn (số request đang chạy lấy mẫu mỗi
+  vài chục mili giây, đối chiếu với độ trễ từng lần gửi lên Kafka).
+- Nếu giả thuyết đúng, hướng "hàng đợi có giới hạn" (cho request chờ vài chục ms thay vì từ chối ngay) hợp với loại lỗi
+  này hơn hướng thêm pod; nhưng với cấu hình 6 pod ghi bằng workload CPU thì nguyên nhân có thể khác, chưa kiểm tra.
