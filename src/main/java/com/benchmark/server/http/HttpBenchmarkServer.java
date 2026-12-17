@@ -86,9 +86,12 @@ public final class HttpBenchmarkServer {
 
         HttpServer newServer = HttpServer.create(new InetSocketAddress(this.requestedPort), 0);
         ExecutorService newWorkers = Executors.newFixedThreadPool(this.maxConcurrentWork + 1, new NamedThreadFactory(WORKER_THREAD_PREFIX));
-        newServer.setExecutor(newWorkers);
+        QueueWaitExecutor queueWait = new QueueWaitExecutor(newWorkers);
+        ResponseCodeCounter responseCodes = new ResponseCodeCounter();
+        newServer.setExecutor(queueWait);
         newServer.createContext(PROMETHEUS_PATH, new ErrorHandlingHandler(
-                new PrometheusHandler(this.stats, (ThreadPoolExecutor) newWorkers, WORKER_THREAD_PREFIX, this.extraMetrics)));
+                new PrometheusHandler(this.stats, (ThreadPoolExecutor) newWorkers, WORKER_THREAD_PREFIX,
+                        () -> this.extraMetrics.get() + responseCodes.prometheusText() + queueWait.prometheusText())));
 
         newServer.createContext(HEALTH_PATH, new ErrorHandlingHandler(new HealthHandler()));
         newServer.createContext(METRICS_PATH, new ErrorHandlingHandler(new MetricsHandler()));
@@ -98,7 +101,7 @@ public final class HttpBenchmarkServer {
                         new WorkHandler(this.workload), this.maxConcurrentWork, this.stats
                         )
                 )
-        );
+        ).getFilters().add(responseCodes);
 
         newServer.start();
         this.server = newServer;
